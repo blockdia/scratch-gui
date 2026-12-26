@@ -134,12 +134,6 @@ export const analyzeProject = function* (targets, monitors = [], enabled = DEFAU
     for (const target of targets) {
         const index = yield* indexTarget(target, context, () => limitations.add('expression-limit'));
         indexes.push(index);
-        // The live model filters current costumes when publishing, so costume
-        // animation can update cleanup results without repeating static analysis.
-        if (!context.includeCurrentCostumes) useResource(target, 'costume', target.currentCostume || 0);
-        for (const part of (target.component && target.component.parts) || []) {
-            useResource(target, 'costume', resources(target, 'costume').findIndex(item => item.name === part.costume));
-        }
         for (const block of index.list) {
             yield;
             const location = blockLocation(target, block);
@@ -301,7 +295,10 @@ export const analyzeProject = function* (targets, monitors = [], enabled = DEFAU
                         add('invalid-procedure', target, location, {}, 'parameters',
                             [blockLocation(target, definition.block)]);
                     }
-                    if (Boolean(block.mutation && block.mutation.return) !== definition.returns) {
+                    // Scratch Blocks stores statement, reporter or boolean shape on each call.
+                    // The prototype has no return type. Falling through returns an empty string.
+                    const shape = block.mutation && block.mutation.return;
+                    if (typeof shape !== 'undefined' && ![0, 1, 2, '0', '1', '2'].includes(shape)) {
                         add('invalid-argument', target, location, {}, 'return-type',
                             [blockLocation(target, definition.block)]);
                     }
@@ -464,10 +461,27 @@ export const analyzeProject = function* (targets, monitors = [], enabled = DEFAU
             for (const kind of ['costume', 'sound']) {
                 const uses = resourceUses.get(dataKey(target, kind)) || new Set();
                 if (uses.has('*')) continue;
+                // Match exact names in the same pass as the cleanup scan. Invalid
+                // components can retain malformed parts from the loaded project.
+                const namedCostumes = kind === 'costume' ? new Set() : null;
+                if (namedCostumes) {
+                    const parts = target.component && target.component.parts;
+                    if (Array.isArray(parts)) {
+                        for (const part of parts) {
+                            yield;
+                            if (part && typeof part.costume === 'string') namedCostumes.add(part.costume);
+                        }
+                    }
+                    // The live model filters current costumes and masks at publication time.
+                    if (!context.includeCurrentCostumes) {
+                        uses.add(target.currentCostume || 0);
+                        if (target.costumeMask) namedCostumes.add(target.costumeMask.costume);
+                    }
+                }
                 const items = resources(target, kind);
                 for (let i = 0; i < items.length; i++) {
                     yield;
-                    if (uses.has(i)) continue;
+                    if (uses.has(i) || (namedCostumes && namedCostumes.has(items[i].name))) continue;
                     // Asset IDs can be shared by distinct named costumes. Include name for stable identity.
                     const item = items[i];
                     add('unused-resource', target, {kind: 'resource',

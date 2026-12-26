@@ -13,6 +13,8 @@ const containerSnapshot = runtime => (runtime.spriteContainers ?
     runtime.spriteContainers.serialize().map(container => ({path: container.path})) : null);
 const containerSignature = containers => JSON.stringify(containers && containers.map(container => container.path)
     .sort());
+const maskName = target => target.costumeMask && target.costumeMask.costume;
+const costumeCandidate = row => row.rule === 'unused-resource' && row.location.resourceKind === 'costume';
 export const createLinterModel = (vm, getRules = () => DEFAULT_RULES, options = {}) => {
     let active = false;
     let revision = 0;
@@ -21,6 +23,7 @@ export const createLinterModel = (vm, getRules = () => DEFAULT_RULES, options = 
     let monitorSignature;
     let containersSignature;
     let analyzedResults = [];
+    const liveCostumes = new Map();
     let snapshot = {status: 'idle',
         results: [],
         targets: [],
@@ -36,13 +39,25 @@ export const createLinterModel = (vm, getRules = () => DEFAULT_RULES, options = 
         revision++;
         clearTimeout(timer);
     };
+    const costumeChanged = target => {
+        const previous = liveCostumes.get(target.id);
+        return !previous || previous.index !== target.currentCostume || previous.mask !== maskName(target);
+    };
     const filterCurrentCostumes = targets => {
-        const currentCostumes = new Map(targets.map(target =>
-            [target.id, resources(target, 'costume')[target.currentCostume || 0]]));
+        for (const target of targets) {
+            const costume = resources(target, 'costume')[target.currentCostume || 0];
+            liveCostumes.set(target.id, {
+                index: target.currentCostume,
+                name: costume && costume.name,
+                assetId: costume && costume.assetId,
+                mask: maskName(target)
+            });
+        }
         return analyzedResults.filter(row => {
-            if (row.rule !== 'unused-resource' || row.location.resourceKind !== 'costume') return true;
-            const costume = currentCostumes.get(row.location.targetId);
-            return !costume || costume.name !== row.location.name || costume.assetId !== row.location.assetId;
+            if (!costumeCandidate(row)) return true;
+            const live = liveCostumes.get(row.location.targetId);
+            if (!live || live.mask === row.location.name) return false;
+            return live.name !== row.location.name || live.assetId !== row.location.assetId;
         });
     };
     const scan = () => {
@@ -88,7 +103,10 @@ export const createLinterModel = (vm, getRules = () => DEFAULT_RULES, options = 
                     const next = iterator.next();
                     if (next.done) {
                         analyzedResults = next.value;
-                        publish({status: 'ready', results: filterCurrentCostumes(targets), coverage});
+                        liveCostumes.clear();
+                        const results = analyzedResults.some(costumeCandidate) ?
+                            filterCurrentCostumes(targets) : analyzedResults;
+                        publish({status: 'ready', results, coverage});
                         return;
                     }
                     if (Date.now() >= deadline) break;
@@ -112,7 +130,7 @@ export const createLinterModel = (vm, getRules = () => DEFAULT_RULES, options = 
         if (next !== signature) {
             signature = next;
             invalidate();
-        } else if (snapshot.status === 'ready') {
+        } else if (snapshot.status === 'ready' && liveCostumes.size && targets.some(costumeChanged)) {
             const results = filterCurrentCostumes(targets);
             if (results.length !== snapshot.results.length ||
                 results.some((row, index) => row !== snapshot.results[index])) publish({results});
@@ -157,7 +175,10 @@ export const createLinterModel = (vm, getRules = () => DEFAULT_RULES, options = 
             vm.runtime[method]('PROJECT_LOADED', loaded);
             vm.runtime[method]('MONITORS_UPDATE', monitorsChanged);
             if (active) scan();
-            else cancel();
+            else {
+                liveCostumes.clear();
+                cancel();
+            }
         }
     };
 };

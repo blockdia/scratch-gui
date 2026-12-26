@@ -28,14 +28,13 @@ const assert = require('assert/strict');
         await page.goto(process.env.COMPONENTS_EDITOR_URL || 'http://localhost:8603/editor.html', {
             waitUntil: 'domcontentloaded'
         });
-        await page.waitForFunction(() => window.vm && vm.editingTarget && vm.editingTarget.sprite.costumes.length, {
-            timeout: 90000
-        });
+        await page.waitForFunction(() => window.vm && vm.editingTarget && vm.editingTarget.sprite.costumes.length,
+            null, {timeout: 90000});
         const add = async type => {
             await page.mouse.move(10, 10);
             await page.getByRole('button', {name: /Choose a Sprite|选择一个角色/, exact: true}).first()
                 .hover();
-            const entry = page.getByRole('button', {name: /Choose a Component|选择一个组件/, exact: true});
+            const entry = page.getByRole('button', {name: /^(Choose a component|选择一个组件)$/i});
             await entry.click().catch(async error => {
                 await page.screenshot({path: '/tmp/components-menu-error.png'});
                 throw error;
@@ -48,7 +47,7 @@ const assert = require('assert/strict');
             const names = {slider: /^(Slider|滑块)$/,
                 button: /^(Button|按钮)$/,
                 toggle: /^(Toggle|开关)$/,
-                progress: /^(Progress Bar|进度条)$/};
+                progress: /^(Progress bar|进度条)$/i};
             await page.getByRole('button', {name: names[type]}).click();
         };
         await add('slider');
@@ -210,6 +209,32 @@ const assert = require('assert/strict');
         stage = await readStage();
         let a = point(-80, 70);
         let b = point(4, 70);
+        // Collapse the slider during a real drag, then click its still-visible thumb.
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        const collapsed = await page.evaluate(() => {
+            const mouse = vm.runtime.ioDevices.mouse;
+            const controller = sliderTarget.componentController;
+            const captured = mouse.componentCapture === controller;
+            sliderTarget.setNineSliceMargins({left: 4, right: 4, top: 2, bottom: 2});
+            sliderTarget.setNineSliceSize({width: 8, height: 12});
+            vm.renderer.draw();
+            const fill = vm.renderer._allDrawables[controller.parts.get('fill')];
+            return {
+                captured,
+                released: mouse.componentCapture === null,
+                visible: fill.getVisible(),
+                plane: fill._clipPlane
+            };
+        });
+        assert.deepEqual(collapsed, {captured: true, released: true, visible: false, plane: null});
+        await page.mouse.up();
+        await page.mouse.down();
+        assert.equal(await page.evaluate(() => vm.runtime.ioDevices.mouse.componentCapture), null);
+        await page.mouse.up();
+        assert.equal(await page.evaluate(() => sliderTarget.component.properties.value), 50);
+        await page.evaluate(() => sliderTarget.setNineSliceSize(null));
+        console.log('PASS collapsed nine-slice slider releases capture and ignores clicks');
         await page.mouse.move(a.x, a.y);
         await page.mouse.down();
         await page.mouse.move(b.x, b.y, {
@@ -251,9 +276,14 @@ const assert = require('assert/strict');
         });
         const paintToolbar = page.locator('[data-control-point-editor]');
         const paintToolbarBefore = await paintToolbar.boundingBox();
-        const editControlPoints = await paintToolbar.getByRole('button', {
-            name: /编辑控制点|Edit control points/
-        }).boundingBox();
+        // Both actions are right-aligned. Their translated labels may have different widths.
+        const actionBounds = name => paintToolbar.getByRole('button', {name}).evaluate(button => {
+            const text = document.createRange();
+            text.selectNodeContents(button);
+            const {right, y, width, height} = button.getBoundingClientRect();
+            return {right, y, height, padding: width - text.getBoundingClientRect().width};
+        });
+        const editControlPoints = await actionBounds(/编辑控制点|Edit control points/);
         const strokeWidth = await paintToolbar.locator('input[type="number"]').boundingBox();
         const paintCanvas = page.locator('canvas[id^="paper-view"]');
         const paintCanvasBefore = await paintCanvas.boundingBox();
@@ -271,12 +301,10 @@ const assert = require('assert/strict');
             'control point tools keep the original paint toolbar height');
         assert.ok(Math.abs(paintToolbarActive.width - paintToolbarBefore.width) < 2,
             'control point tools keep the original paint toolbar width');
-        const exitControlPoints = await paintToolbar.getByRole('button', {
-            name: /退出控制点|Exit control points/
-        }).boundingBox();
-        for (const dimension of ['x', 'y', 'width', 'height']) {
+        const exitControlPoints = await actionBounds(/退出控制点|Exit control points/);
+        for (const dimension of ['right', 'y', 'height', 'padding']) {
             assert.ok(Math.abs(exitControlPoints[dimension] - editControlPoints[dimension]) < 0.5,
-                `edit and exit control point buttons keep the same absolute ${dimension}`);
+                `edit and exit control point buttons keep the same ${dimension}`);
         }
         for (const coordinate of await paintToolbar.locator('input[data-axis]').all()) {
             const box = await coordinate.boundingBox();
@@ -293,11 +321,11 @@ const assert = require('assert/strict');
         await page.keyboard.press('ArrowRight');
         assert.equal(await page.evaluate(() => sliderTarget.component.metadata.sliderTrack.end[0]), 85);
         await page.getByRole('button', {
-            name: /撤销导轨修改|Undo guide change/
+            name: /撤销控制点修改|Undo guide change/
         }).click();
         assert.equal(await page.evaluate(() => sliderTarget.component.metadata.sliderTrack.end[0]), 84);
         await page.getByRole('button', {
-            name: /重做导轨修改|Redo guide change/
+            name: /重做控制点修改|Redo guide change/
         }).click();
         assert.equal(await page.evaluate(() => sliderTarget.component.metadata.sliderTrack.end[0]), 85);
         const guideState = () => page.evaluate(() => {
@@ -338,7 +366,7 @@ const assert = require('assert/strict');
         await page.mouse.up();
         assert.ok(await page.evaluate(() => sliderTarget.component.metadata.sliderTrack.end[0] > 85));
         await page.getByRole('button', {
-            name: /撤销导轨修改|Undo guide change/
+            name: /撤销控制点修改|Undo guide change/
         }).click();
         assert.equal(await page.evaluate(() => sliderTarget.component.metadata.sliderTrack.end[0]), 85);
         await page.getByRole('button', {
@@ -440,13 +468,15 @@ const assert = require('assert/strict');
                 targetValue: targetField.getValue(),
                 targetText: targetField.getText(),
                 propertyValue: propertyField.getValue(),
-                propertyText: propertyField.getText()
+                propertyText: propertyField.getText(),
+                stepLabel: propertyField.getOptions().find(option => option[1] === 'step')[0]
             };
         });
         assert.equal(restoredSelf.targetValue, '_myself_');
         assert.notEqual(restoredSelf.targetText, '_myself_');
         assert.equal(restoredSelf.propertyValue, 'step');
-        assert.notEqual(restoredSelf.propertyText, 'step');
+        assert.match(restoredSelf.stepLabel, /^(step|步长)$/);
+        assert.equal(restoredSelf.propertyText, restoredSelf.stepLabel);
         await page.locator('.scratchCategoryId-components').click();
         const flyoutBlockTypes = () => {
             const blockly = window.Blockly || window.ScratchBlocks;
@@ -486,12 +516,12 @@ const assert = require('assert/strict');
                 .every(option => option[1] !== 'step');
         });
         await page.evaluate(() => vm.setEditingTarget(sliderTarget.id));
-        await page.waitForFunction(() => {
+        await page.waitForFunction(stepLabel => {
             const blockly = window.Blockly || window.ScratchBlocks;
             const block = blockly && blockly.getMainWorkspace().getBlockById('component-menu-regression');
             return block && block.getFieldValue('PROPERTY') === 'step' &&
-                block.getField('PROPERTY').getText() !== 'step';
-        });
+                block.getField('PROPERTY').getText() === stepLabel;
+        }, restoredSelf.stepLabel);
         await page.evaluate(() => {
             const blockly = window.Blockly || window.ScratchBlocks;
             const block = blockly.getMainWorkspace().getBlockById('component-menu-regression');

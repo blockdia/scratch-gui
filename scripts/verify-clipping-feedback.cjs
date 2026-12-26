@@ -24,7 +24,7 @@ const fs = require('fs');
                     .click();
             }
             await page.evaluate(() => {
-                vm.extensionManager.loadExtensionIdSync('stretch');
+                vm.extensionManager.loadExtensionIdSync('blockdiastretch');
                 vm.extensionManager.loadExtensionIdSync('clipping');
                 vm.renameSprite(vm.editingTarget.id, 'Panel//Sprite');
                 vm.setSpriteFolderContainer('Panel', true);
@@ -60,8 +60,9 @@ const fs = require('fs');
                 hat.nextConnection.connect(clear.previousConnection);
                 clear.nextConnection.connect(warning.previousConnection);
                 warning.nextConnection.connect(after.previousConnection);
-                const blocks = [copy('clipping_setMask', 230), copy('stretch_setBorders', 320),
-                    copy('stretch_setSize', 410), copy('stretch_fitFrame', 500), copy('clipping_circle', 590)];
+                const blocks = [copy('clipping_setMask', 230), copy('blockdiastretch_setBorders', 320),
+                    copy('blockdiastretch_setSize', 410), copy('blockdiastretch_fitFrame', 500),
+                    copy('clipping_circle', 590)];
                 const source = vm.editingTarget;
                 window.geometryFeedback = {sourceId: source.id,
                     warningId: warning.id,
@@ -73,8 +74,8 @@ const fs = require('fs');
                     tooltipId: blocks[1].id};
             });
             await page.waitForFunction(id => vm.editingTarget.blocks.getBlock(id), setup.warningId);
-            const borders = setup.blocks.find(block => block.type === 'stretch_setBorders');
-            const frame = setup.blocks.find(block => block.type === 'stretch_fitFrame');
+            const borders = setup.blocks.find(block => block.type === 'blockdiastretch_setBorders');
+            const frame = setup.blocks.find(block => block.type === 'blockdiastretch_fitFrame');
             const mask = setup.blocks.find(block => block.type === 'clipping_setMask');
             const circle = setup.blocks.find(block => block.type === 'clipping_circle');
             assert.match(borders.tooltip, /克隆|分身|clones/);
@@ -109,7 +110,7 @@ const fs = require('fs');
                 assert.equal(result.entries.length, 1);
                 assert.equal(result.entries[0].count, 3);
                 assert.equal(result.entries[0].blockId, setup.warningId);
-                assert.match(result.entries[0].message, /尚未|no mask is set/);
+                assert.match(result.entries[0].message, /尚未|No mask is set/);
                 await page.waitForFunction(() =>
                     document.querySelector('[data-window-button$="debugger"]').dataset.unread === 'true');
                 await button.click();

@@ -394,7 +394,7 @@ export default [
             description="Stretch extension name"
             id="stretch.name"
         />,
-        extensionId: 'stretch',
+        extensionId: 'blockdiastretch',
         iconURL: stretchIconURL,
         description: <FormattedMessage
             defaultMessage="Stretch sprites and containers with axis scaling, nine-slice resizing, and perspective."

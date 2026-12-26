@@ -95,17 +95,19 @@ fire change events on the destination target. Selected menu targets follow sprit
 Palette filtering preserves all opcode definitions and existing scripts. Numeric and checked-state operations
 are separated, and change-value blocks precede set-value blocks.
 
-The editor uses the Blockdia VM and renderer `develop` branches, with exact Git commits pinned in
-`package-lock.json`. The paint package still comes from npm. `npm ci` installs the locked dependencies;
-no sibling repositories or local-source flags are required.
-The GUI and its tests resolve the renderer's browser source entry; the Git dependency does not
-include the prebuilt Node bundle distributed in the npm package.
+The editor pins the Blockdia VM and renderer to matching Git commits in `package.json`.
+Blocks and Paint use prebuilt npm packages. Run `npm ci` to install the locked dependencies
+in a standalone checkout. The GUI and its tests use the renderer's browser source entry.
 
-To adopt newer VM and renderer commits, update both dependencies together, then review and commit
-the resulting `package-lock.json` after testing:
+To adopt newer VM and renderer commits, update both Git revisions in `package.json` and
+regenerate the lockfile. Verify the installed packages before committing both files.
 
 ```bash
-npm update scratch-vm scratch-render
+npm install --package-lock-only
+npm ci
+node scripts/linter-opcode-inventory.cjs
+npm run test:unit
+npm run test:containers
 ```
 
 For coordinated local changes, install dependencies in the sibling `scratch-vm` and `scratch-render`
@@ -116,6 +118,9 @@ BLOCKDIA_LOCAL_PACKAGES=1 npm start
 ```
 
 This local mode uses uncommitted VM and renderer source changes without updating the lockfile.
+It also uses the sibling `scratch-blocks/dist/vertical.js` when available. Run `npm run build` in
+`scratch-blocks` after editing Blocks. If the bundle is absent the editor uses the installed package.
+The extension library offers native Stretch and Clipping only when both the VM and renderer support them.
 
 Run the browser checks with a current Playwright installation:
 

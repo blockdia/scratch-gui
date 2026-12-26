@@ -1,18 +1,70 @@
 import {moveFolder, getEntries, renameEntries} from '../../../src/lib/folders';
 import {planFolderDrop} from '../../../src/lib/folders/drag';
 
-test('container metadata follows folder rename, reparent and dissolve atomically', () => {
-    const VirtualMachine = require('scratch-vm/src/virtual-machine');
-    const Sprite = require('scratch-vm/src/sprites/sprite');
-    const vm = new VirtualMachine();
-    const stage = new Sprite(null, vm.runtime).createClone();
-    stage.isStage = true;
-    vm.runtime.addTarget(stage);
+const VirtualMachine = require('scratch-vm/src/virtual-machine');
+const Sprite = require('scratch-vm/src/sprites/sprite');
+
+const add = (vm, name, isStage = false) => {
     const sprite = new Sprite(null, vm.runtime);
-    sprite.name = 'A//B//one';
-    const target = sprite.createClone();
+    sprite.name = name;
     sprite.costumes = [{name: 'default', assetId: 'default', dataFormat: 'svg'}];
-    vm.runtime.addTarget(target);
+    const member = sprite.createClone();
+    member.isStage = isStage;
+    vm.runtime.addTarget(member);
+    return member;
+};
+
+test('dissolving a folder cannot merge sibling containers or redirect their references', () => {
+    const vm = new VirtualMachine();
+    try {
+        const stage = add(vm, 'Stage', true);
+        const hero = add(vm, 'A//B//hero');
+        const other = add(vm, 'B//other');
+        vm.editingTarget = hero;
+        vm.setSpriteFolderContainer('A//B', true);
+        vm.setSpriteFolderContainer('B', true);
+        vm.setSpriteContainerTransform('A//B', {x: 100});
+        vm.setSpriteContainerTransform('B', {x: -20});
+        const menu = {name: 'containers', value: 'A//B'};
+        stage.blocks.createBlock({
+            id: 'ref',
+            opcode: 'containers_menu_containers',
+            fields: {containers: menu},
+            inputs: {},
+            parent: null,
+            next: null,
+            shadow: true,
+            topLevel: false
+        });
+        const containers = vm.runtime.spriteContainers;
+        const [clone] = containers.createClone('A//B', {startHats: false});
+        const saved = JSON.parse(vm.toJSON()).spriteContainers;
+        const changed = jest.fn();
+        vm.on('PROJECT_CHANGED', changed);
+
+        expect(moveFolder(vm, 'SPRITE', 'A', '')).toBe(false);
+        expect(changed).not.toHaveBeenCalled();
+        expect(hero.getName()).toBe('A//B//hero');
+        expect(menu.value).toBe('A//B');
+        expect(containers.getContainingContainer(clone).path).toBe('A//B');
+        expect(JSON.parse(vm.toJSON()).spriteContainers).toEqual(saved);
+
+        expect(moveFolder(vm, 'SPRITE', 'A//B', 'A//B2')).toBe(true);
+        expect(moveFolder(vm, 'SPRITE', 'A', '')).toBe(true);
+        expect(hero.getName()).toBe('B2//hero');
+        expect(menu.value).toBe('B2');
+        expect(containers.getContainingContainer(clone).path).toBe('B2');
+        expect(hero.getWorldPosition()).toEqual([100, 0]);
+        expect(other.getWorldPosition()).toEqual([-20, 0]);
+    } finally {
+        vm.quit();
+    }
+});
+
+test('container metadata follows folder rename, reparent and dissolve atomically', () => {
+    const vm = new VirtualMachine();
+    add(vm, 'Stage', true);
+    const target = add(vm, 'A//B//one');
     vm.editingTarget = target;
     try {
         vm.setSpriteFolderContainer('A', true);

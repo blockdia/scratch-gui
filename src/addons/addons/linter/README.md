@@ -49,10 +49,12 @@ The generator yields small work units; the model advances at most 250 units or
 8 ms per batch. A generation invalidates pending work on edits, replacement,
 hiding and closing. Edits debounce for 400 ms. Target and monitor fingerprints
 exclude runtime values so animation does not rescan the project each frame.
-Current costume/backdrop changes filter cached resource candidates immediately,
-including changes during a scan, without restarting static analysis. The model
+Changes to the current costume, backdrop or costume mask filter cached resource
+candidates immediately, including during a scan. The model
 requests these candidates with the analyzer's `includeCurrentCostumes` context
-option; standalone analysis excludes current costumes by default.
+option. Standalone analysis excludes current costumes and mask sources by default.
+The mask block uses exact costume names, including numeric names. Dynamic inputs
+and the current-costume option retain every possible source on that sprite.
 
 Results use IDs, not names, for navigation. The adapter activates the code tab,
 selects the owning original target and waits at most two seconds for Blockly.
@@ -117,6 +119,9 @@ uses without guessing their owner.
 Component events reject load failures as well as incompatible types. Custom
 block parameters outside definitions are reported, while prototype parameter
 shadows and TurboWarp's legacy special reporters remain legal.
+The optional `return` mutation selects the shape of each call (0 for a stack,
+1 for a reporter, 2 for a Boolean). A procedure can be called in multiple
+shapes. A reporter that falls through returns the VM's default empty string.
 
 ## Debug diagnostics
 

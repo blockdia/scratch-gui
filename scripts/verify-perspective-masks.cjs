@@ -25,7 +25,7 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
             await page.waitForFunction(() => vm.renderer.canvas.getBoundingClientRect().width <= 241);
         }
         await page.evaluate(async () => {
-            await vm.extensionManager.loadExtensionURL('stretch');
+            await vm.extensionManager.loadExtensionURL('blockdiastretch');
             await vm.extensionManager.loadExtensionURL('clipping');
             await vm.extensionManager.loadExtensionURL('pen');
             vm.setRuntimeOptions({fencing: false});
@@ -66,12 +66,13 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
         const white = [255, 255, 255, 255];
         const half = [239, 167, 159, 255];
         const warp = await page.evaluate(() => {
-            window.callGeometry('stretch_setPerspective',
+            window.callGeometry('blockdiastretch_setPerspective',
                 {TARGET: '_myself_', TLX: 20, TLY: 0, TRX: -20, TRY: 0, BRX: 0, BRY: 0, BLX: 0, BLY: 0});
             const target = vm.editingTarget;
             const result = [[0, 0], [40, 25], [40, -25]].map(p => window.pixel(...p));
             const before = JSON.stringify(target.perspective);
-            window.callGeometry('stretch_setPerspectiveCorner', {TARGET: '_myself_', CORNER: 'tr', X: -200, Y: 0});
+            window.callGeometry('blockdiastretch_setPerspectiveCorner',
+                {TARGET: '_myself_', CORNER: 'tr', X: -200, Y: 0});
             return {result, valid: JSON.stringify(target.perspective) === before};
         });
         near(warp.result[0], red);
@@ -81,7 +82,7 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
         console.log('PASS four-corner GPU perspective and invalid-quad rejection');
 
         const masks = await page.evaluate(() => {
-            window.callGeometry('stretch_clearPerspective', {TARGET: '_myself_'});
+            window.callGeometry('blockdiastretch_clearPerspective', {TARGET: '_myself_'});
             window.callGeometry('clipping_setMask', {COSTUME: 'Mask', MODE: 'alpha'});
             const alpha = [-30, 0, 30].map(x => window.pixel(x, 0));
             window.callGeometry('clipping_setMask', {COSTUME: 'Mask', MODE: 'luminance'});
@@ -203,9 +204,9 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
                             .map(([name, block]) => [name, {name, block, shadow: block}]))});
                 };
                 add('p-flag', 'event_whenflagclicked', null, 'p-corner');
-                add('p-corner', 'stretch_setPerspectiveCorner', 'p-flag', 'p-mask',
+                add('p-corner', 'blockdiastretch_setPerspectiveCorner', 'p-flag', 'p-mask',
                     {TARGET: 'p-target', X: 'p-x', Y: 'p-y'}, {CORNER: 'tl'});
-                add('p-target', 'stretch_menu_objects', 'p-corner', null, {}, {objects: '_myself_'}, true);
+                add('p-target', 'blockdiastretch_menu_objects', 'p-corner', null, {}, {objects: '_myself_'}, true);
                 add('p-x', 'math_number', 'p-corner', null, {}, {NUM: 20}, true);
                 add('p-y', 'math_number', 'p-corner', null, {}, {NUM: 0}, true);
                 add('p-mask', 'clipping_setMask', 'p-corner', null, {COSTUME: 'p-source'}, {MODE: 'alpha'});
@@ -284,7 +285,8 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
             const blocks = flyout.getWorkspace().getTopBlocks(false);
             const mask = blocks.find(block => block.type === 'clipping_setMask');
             const field = mask.getInputTargetBlock('COSTUME').getField('costumes');
-            ['stretch_setPerspectiveCorner', 'clipping_setMask', 'clipping_setMaskBounds'].forEach((opcode, i) => {
+            const opcodes = ['blockdiastretch_setPerspectiveCorner', 'clipping_setMask', 'clipping_setMaskBounds'];
+            opcodes.forEach((opcode, i) => {
                 const source = blocks.find(block => block.type === opcode);
                 const copy = blockly.Xml.domToBlock(blockly.Xml.blockToDom(source), main);
                 copy.moveBy(20, 100 + (i * 80));

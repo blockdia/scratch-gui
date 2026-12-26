@@ -19,6 +19,22 @@ const makeWrapper = (kind = 'SPRITE') => shallowWithIntl(<FolderList
     renderItem={() => null}
 />);
 
+test('removing a folder explains the conflicting destination and cancels the transition', () => {
+    const previousAlert = global.alert;
+    global.alert = jest.fn();
+    const wrapper = makeWrapper();
+    try {
+        const targets = ['P//A//B//one', 'P//B//two'].map((name, id) => ({id, isOriginal: true, getName: () => name}));
+        wrapper.setProps({vm: {runtime: {targets}}});
+        wrapper.instance().moveFolder('P//A', 'P');
+        expect(global.alert).toHaveBeenCalledWith(messages.conflict.defaultMessage.replace('{folder}', 'P//B'));
+        expect(wrapper.state('folderTransition')).toBeNull();
+    } finally {
+        wrapper.unmount();
+        global.alert = previousAlert;
+    }
+});
+
 describe.each(['@clone:x', '@sprite:x', '@container:x', '@container-clone:x'])(
     'reserved folder prefix %s', name => {
         test.each(['create', 'rename'])('%s keeps the prompt open and explains the error', action => {

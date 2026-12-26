@@ -208,7 +208,11 @@ class FolderList extends React.Component {
         if (source === destination) return;
         // Publish the state transition before VM updates expose the new names.
         this.setState({folderTransition: {source, destination, scope}});
-        if (!moveFolder(vm, kind, source, destination, targetId)) this.setState({folderTransition: null});
+        const moved = moveFolder(vm, kind, source, destination, targetId, folder => {
+            // eslint-disable-next-line no-alert
+            alert(this.props.intl.formatMessage(messages.conflict, {folder}));
+        });
+        if (!moved) this.setState({folderTransition: null});
     }
     openPrompt (item, path) {
         this.setState({prompt: {item, path}, input: path ? splitName(path).basename : item.name, error: null});

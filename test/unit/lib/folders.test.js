@@ -46,6 +46,7 @@ test.each(['//name', 'a////b', 'a///b'])('malformed names preserve text: %s', na
 test('moving a nested folder updates only its subtree and avoids cycles', () => {
     const {vm, references} = makeVM(['A//B//one', 'A//B//C//two', 'A//BB//three', 'outside']);
     expect(moveFolder(vm, 'SPRITE', 'A//B', 'D//B')).toBe(true);
+    expect(vm.renameSprite).toHaveBeenCalledTimes(2);
     expect(getEntries(vm, 'SPRITE').map(entry => entry.name))
         .toEqual(['D//B//one', 'D//B//C//two', 'A//BB//three', 'outside']);
     expect(references).toEqual(getEntries(vm, 'SPRITE').map(entry => entry.name));
@@ -61,10 +62,30 @@ test('dissolving a folder preserves nested paths, deduplicates names and does no
     expect(folderPaths(getEntries(vm, 'SPRITE'))).toEqual(['B']);
 });
 
+test('promoting a nested folder cannot merge it with an ordinary sibling even with distinct sprite names', () => {
+    const names = ['P//A//B//inner//one', 'P//A//two', 'P//B//three'];
+    const {vm, references} = makeVM(names);
+    expect(moveFolder(vm, 'SPRITE', 'P//A', 'P')).toBe(false);
+    expect(vm.runtime.spriteContainers.beginUpdate).not.toHaveBeenCalled();
+    expect(vm.renameSprite).not.toHaveBeenCalled();
+    expect(references).toEqual(names);
+    // Promoting a child with the same name as its removed parent is safe.
+    const repeat = makeVM(['P//A//A//one', 'P//B//two']);
+    expect(moveFolder(repeat.vm, 'SPRITE', 'P//A', 'P')).toBe(true);
+    expect(repeat.references).toEqual(['P//A//one', 'P//B//two']);
+});
+
 test('simultaneous renames preserve references when destination names overlap old names', () => {
     const {vm, references} = makeVM(['A', 'B']);
     renameEntries(vm, 'SPRITE', new Map([['sprite-0', 'B'], ['sprite-1', 'A']]));
     expect(references).toEqual(['B', 'A']);
+});
+
+test('only names reused by a destination need a temporary rename', () => {
+    const {vm, references} = makeVM(['A', 'B', 'C', '__blockdia_folder_move_0__']);
+    renameEntries(vm, 'SPRITE', new Map([['sprite-0', 'B'], ['sprite-1', 'D'], ['sprite-2', 'E']]));
+    expect(references).toEqual(['B', 'D', 'E', '__blockdia_folder_move_0__']);
+    expect(vm.renameSprite).toHaveBeenCalledTimes(4);
 });
 
 test.each(['@clone:boss', '@sprite:1', '@container:A', '@container-clone:boss'])(

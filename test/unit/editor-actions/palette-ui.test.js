@@ -70,8 +70,80 @@ test('IME Enter does not select; Escape restores focus and modal prevents openin
 
 });
 
+test('a single-key palette opener still allows typing in the search field', () => {
+    const run = jest.fn();
+    const handle = actions.registerAction({id: 'builtin/quick-open', defaultBindings: ['q', 'Shift+q', 'Mod+q'], run});
+    try {
+        instance.open({mode: 'commands'});
+        instance.panel = {contains: target => target === instance.input};
+        for (const key of ['q', 'Q']) {
+            const input = event(key, {target: instance.input, shiftKey: key === 'Q'});
+            instance.keydown(input);
+            expect(input.preventDefault).not.toHaveBeenCalled();
+            expect(input.stopImmediatePropagation).not.toHaveBeenCalled();
+        }
+        expect(run).not.toHaveBeenCalled();
+        instance.keydown(event('q', {target: instance.input, ctrlKey: !actions.mac, metaKey: actions.mac}));
+        expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+        handle.unregister();
+    }
+});
+
+const receive = id => ({id, opcode: 'event_whenbroadcastreceived', fields: {BROADCAST_OPTION: {value: 'hello'}}});
+
+test('confirming a broadcast preview preserves the target even when block IDs match', async () => {
+    vm.editingTarget.blocks._blocks.shared = receive('shared');
+    vm.runtime.targets.push({...vm.editingTarget, id: 'other', blocks: {_blocks: {shared: receive('shared')}}});
+    instance.navigation.locate = jest.fn(ref => {
+        vm.editingTarget = vm.runtime.targets.find(target => target.id === ref.targetId);
+        return Promise.resolve(true);
+    });
+    instance.focusEditor = jest.fn();
+    instance.open({mode: 'symbols'});
+    await instance.cycle(1);
+    expect(vm.editingTarget.id).toBe('other');
+    await instance.choose(instance.results()[0], null, true);
+    expect(vm.editingTarget.id).toBe('other');
+    expect(instance.state.open).toBe(false);
+});
+
+test.each([[1, 'costume'], [2, 'sound']])(
+    'clearing a broadcast filter returns to resource tab %i before previewing a %s', async (tab, kind) => {
+        jest.useFakeTimers();
+        try {
+            const editor = instance.props.editorState.scratchGui.editorTab;
+            editor.activeTabIndex = tab;
+            instance.props.dispatch.mockImplementation(action => {
+                editor.activeTabIndex = action.activeTabIndex;
+            });
+            vm.editingTarget.sprite[`${kind}s`] = [{name: 'First', assetId: 'first'}];
+            vm.editingTarget.blocks._blocks.a = receive('a');
+            const selected = jest.fn();
+            vm.on('EDITOR_SELECT_RESOURCE', request => {
+                if (editor.activeTabIndex === tab) {
+                    selected(request.resourceKind, request.name);
+                    request.selected = true;
+                }
+            });
+            instance.open({mode: 'symbols'});
+            instance.setState({query: '@b '});
+            instance.selectFirst();
+            expect(editor.activeTabIndex).toBe(0);
+            instance.keydown(event('Escape', {target: instance.input}));
+            jest.runOnlyPendingTimers();
+            await Promise.resolve();
+            expect(editor.activeTabIndex).toBe(tab);
+            expect(selected).toHaveBeenCalledWith(kind, 'First');
+            expect(instance.navigation.pending).toBeNull();
+            expect(instance.state.error).toBe(false);
+        } finally {
+            instance.navigation.cancel();
+            jest.useRealTimers();
+        }
+    });
+
 test('reference cycling wraps, preserves originating target and focuses the search field', async () => {
-    const receive = id => ({id, opcode: 'event_whenbroadcastreceived', fields: {BROADCAST_OPTION: {value: 'hello'}}});
     const original = vm.editingTarget;
     original.blocks._blocks.a = receive('a');
     const other = {...original, id: 'other', getName: () => 'Other', blocks: {_blocks: {b: receive('b')}}};
@@ -108,8 +180,6 @@ test('closing during asynchronous resource selection prevents stale focus and er
 
 test('localized event searches survive a broadcast preview in another target', async () => {
     const original = vm.editingTarget;
-    const receive = id => ({id, opcode: 'event_whenbroadcastreceived',
-        fields: {BROADCAST_OPTION: {value: 'hello'}}});
     original.blocks._blocks = {
         flag: {id: 'flag', opcode: 'event_whenflagclicked', topLevel: true},
         flag2: {id: 'flag2', opcode: 'event_whenflagclicked', topLevel: true},
@@ -186,8 +256,6 @@ test('workspace reloads during broadcast tours preserve origin labels and the re
     let scheduled;
     global.requestAnimationFrame = callback => { scheduled = callback; return 1; };
     const original = vm.editingTarget;
-    const receive = id => ({id, opcode: 'event_whenbroadcastreceived',
-        fields: {BROADCAST_OPTION: {value: 'hello'}}});
     original.blocks._blocks = {
         flag: {id: 'flag', opcode: 'event_whenflagclicked', topLevel: true},
         a: receive('a')
@@ -293,7 +361,6 @@ test('costumes and sounds follow the active tab without category prefixes', () =
 });
 
 test('symbol arrows preview without wrapping; repeated clicks and horizontal arrows cycle references', async () => {
-    const receive = id => ({id, opcode: 'event_whenbroadcastreceived', fields: {BROADCAST_OPTION: {value: 'hello'}}});
     vm.editingTarget.blocks._blocks = {a: receive('a'), b: receive('b')};
     instance.navigation.locate = jest.fn(async () => true);
     instance.open({mode: 'symbols'});

@@ -7,7 +7,7 @@ export const fieldValue = (block, name) => block && block.fields && block.fields
 const literals = new Set(['text', 'math_number', 'math_integer', 'math_whole_number', 'math_positive_number',
     'math_angle', 'colour_picker', 'motion_goto_menu', 'motion_glideto_menu', 'motion_pointtowards_menu',
     'sensing_touchingobjectmenu', 'sensing_distancetomenu', 'control_create_clone_of_menu', 'sensing_of_object_menu',
-    'looks_costume', 'looks_backdrops', 'sound_sounds_menu', 'event_broadcast_menu',
+    'looks_costume', 'looks_backdrops', 'sound_sounds_menu', 'event_broadcast_menu', 'clipping_menu_costumes',
     'components_menu_numericTargets', 'components_menu_toggleTargets', 'components_menu_numericProperties',
     'containers_menu_containers', 'containers_menu_ancestorContainers', 'containers_menu_positionTargets',
     'containers_menu_coordinateSpaces', 'clones_menu_targets', 'clones_menu_originalTargets']);

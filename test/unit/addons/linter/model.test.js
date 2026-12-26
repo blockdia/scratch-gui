@@ -167,6 +167,36 @@ test.each([false, true])('current costume changes update cleanup results without
     model.setVisible(false);
 });
 
+test('cached cleanup tracks live mask changes during and after a scan without restarting it', () => {
+    const {vm, target} = fixture(1000);
+    target.sprite = {costumes: ['shown', 'left', 'right'].map(name => ({name, assetId: 'shared'})), sounds: []};
+    target.costumeMask = {costume: 'left'};
+    const model = createLinterModel(vm, () => ['unused-resource']);
+    const unused = () => model.snapshot().results.map(row => row.values.name).sort();
+    model.setVisible(true);
+    jest.runOnlyPendingTimers();
+    expect(model.snapshot().status).toBe('scanning');
+    const revision = model.snapshot().revision;
+    target.costumeMask = {costume: 'right'};
+    vm.emit('targetsUpdate');
+    jest.runAllTimers();
+    expect(unused()).toEqual(['left']);
+    target.getCostumes = jest.fn(() => target.sprite.costumes);
+    target.costumeMask.inverted = true;
+    vm.emit('targetsUpdate');
+    // Only the structural fingerprint runs when the active mask source stays the same.
+    expect(target.getCostumes).toHaveBeenCalledTimes(1);
+    target.costumeMask = {costume: 'left'};
+    vm.emit('targetsUpdate');
+    expect(unused()).toEqual(['right']);
+    target.costumeMask = null;
+    vm.emit('targetsUpdate');
+    expect(unused()).toEqual(['left', 'right']);
+    expect(model.snapshot().revision).toBe(revision);
+    expect(jest.getTimerCount()).toBe(0);
+    model.setVisible(false);
+});
+
 test('a batched scan publishes the latest costume and keeps statically referenced costumes excluded', () => {
     const {vm, target} = fixture(1000);
     target.currentCostume = 0;

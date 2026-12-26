@@ -83,11 +83,9 @@ export const indexTarget = function* (target, context, limit) {
             ids,
             names,
             defaults,
-            returns: Boolean(mutation.return),
             warp: mutation.warp === true || mutation.warp === 'true',
             calls: [],
-            waits: [],
-            body: []};
+            waits: []};
         definitions.push(procedure);
         const same = procedures.get(procedure.code) || [];
         same.push(procedure);
@@ -105,7 +103,6 @@ export const indexTarget = function* (target, context, limit) {
             const set = owners.get(block.id) || new Set();
             set.add(procedure);
             owners.set(block.id, set);
-            procedure.body.push(block);
         }
         for (const block of walk(blocks, procedure.block.next, true)) {
             yield;

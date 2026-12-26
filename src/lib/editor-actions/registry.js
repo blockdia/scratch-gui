@@ -1,6 +1,28 @@
 import {availableIn, reservations, scopesOverlap} from './context';
 import {ariaBinding, dialogEventBinding, normalizeBinding, resolveBinding} from './keys';
 
+const indexBindings = (items, mac, getBindings = item => item.bindings) => {
+    const index = new Map();
+    for (const item of items) {
+        for (const binding of getBindings(item)) {
+            const key = resolveBinding(binding, mac);
+            if (!index.has(key)) index.set(key, new Set());
+            index.get(key).add(item);
+        }
+    }
+    return index;
+};
+
+const overlappingBindings = (index, definition, keys) => {
+    const matches = new Set();
+    for (const key of keys) {
+        for (const item of index.get(key) || []) {
+            if (item.id !== definition.id && scopesOverlap(definition.scopes, item.scopes)) matches.add(item);
+        }
+    }
+    return Array.from(matches);
+};
+
 export const STORAGE_KEY = 'blockdia:shortcuts';
 export const RECENT_STORAGE_KEY = 'blockdia:recent-palette-actions';
 export class ActionRegistry {
@@ -8,6 +30,7 @@ export class ActionRegistry {
         this.mac = mac;
         this.storage = storage;
         this.definitions = new Map();
+        this.reservationIndex = indexBindings(reservations, mac, item => item.keys);
         // Dialog shortcuts are matched by their dialogs, never by the global controller or palette.
         this.dialogShortcuts = new Map();
         this.listeners = new Set();
@@ -30,6 +53,7 @@ export class ActionRegistry {
         return () => this.listeners.delete(listener);
     }
     emit () {
+        this.actionIndex = null;
         this.listeners.forEach(listener => listener());
     }
     report (type, detail) {
@@ -129,6 +153,17 @@ export class ActionRegistry {
                 bindings: this.bindings(definition.id),
                 available: this.enabled(definition, context)}));
     }
+    matchActions (binding, context) {
+        // Bindings stay stable between registry updates. Availability depends on live editor state.
+        if (!this.actionIndex) {
+            const actions = Array.from(this.definitions.values()).filter(action => !action.internal);
+            this.actionIndex = indexBindings(actions, this.mac, action => this.bindings(action.id));
+        }
+        const candidates = this.actionIndex.get(resolveBinding(binding, this.mac));
+        if (!candidates) return [];
+        return Array.from(candidates).filter(action =>
+            (!context.editing || action.allowInInput) && this.enabled(action, context));
+    }
     defineDialogShortcuts (definitions) {
         definitions.forEach(definition => {
             if (!definition.id || this.definitions.has(definition.id) || this.dialogShortcuts.has(definition.id)) {
@@ -143,11 +178,13 @@ export class ActionRegistry {
         this.emit();
     }
     listShortcuts () {
-        return this.listActions().concat(Array.from(this.dialogShortcuts.values()).map(definition => ({
-            ...definition,
-            bindings: this.bindings(definition.id),
-            available: true
-        })));
+        // Configuration depends on declared scopes, even for currently disabled commands.
+        return [...this.definitions.values(), ...this.dialogShortcuts.values()]
+            .filter(definition => !definition.internal)
+            .map(definition => ({...definition, bindings: this.bindings(definition.id)}));
+    }
+    shortcutIndex (shortcuts = this.listShortcuts()) {
+        return indexBindings(shortcuts, this.mac);
     }
     matchDialogShortcut (scope, event) {
         const binding = dialogEventBinding(event, this.mac);
@@ -208,20 +245,22 @@ export class ActionRegistry {
             return false;
         }
     }
-    conflicts (id, bindings) {
+    reservedBindings (id, bindings) {
         const dialog = this.dialogShortcuts.get(id);
         const definition = this.definitions.get(id) || dialog;
-        if (!definition) return {actions: [], reserved: []};
+        if (!definition) return [];
         const keys = bindings.map(binding => resolveBinding(binding, this.mac));
-        const reserved = reservations.filter(item => scopesOverlap(definition.scopes, item.scopes) &&
-            item.keys.some(binding => keys.includes(resolveBinding(binding, this.mac))));
+        const reserved = overlappingBindings(this.reservationIndex, definition, keys);
         // Unmodified keys in a dialog would block typing in its text fields.
         if (dialog && keys.some(key => !/(Ctrl|Meta|Alt)\+/.test(key))) reserved.push({name: 'input'});
+        return reserved;
+    }
+    conflicts (id, bindings, index = this.shortcutIndex()) {
+        const definition = this.definitions.get(id) || this.dialogShortcuts.get(id);
+        if (!definition) return {actions: [], reserved: []};
         return {
-            actions: this.listShortcuts().filter(other => other.id !== id &&
-                scopesOverlap(definition.scopes, other.scopes) &&
-                other.bindings.some(binding => keys.includes(resolveBinding(binding, this.mac)))),
-            reserved
+            actions: overlappingBindings(index, definition, bindings.map(binding => resolveBinding(binding, this.mac))),
+            reserved: this.reservedBindings(id, bindings)
         };
     }
     setBindings (id, bindings, replace = false) {

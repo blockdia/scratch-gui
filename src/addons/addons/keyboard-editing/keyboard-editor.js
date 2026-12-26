@@ -59,20 +59,7 @@ export default class KeyboardEditor {
           event.clientY >= bounds.top && event.clientY <= bounds.bottom &&
           !event.target.closest('.blocklyFlyout')) this.mouse = {x: event.clientX, y: event.clientY};
     };
-    this.onRelease = () => {
-      if (!this.pendingPointerFocus) return;
-      this.pendingPointerFocus = false;
-      setTimeout(() => {
-        if (!this.available() || this.workspace.isDragging()) return;
-        if (this.draggingBlock) {
-          const block = this.workspace.getBlockById(this.draggingBlock);
-          this.draggingBlock = null;
-          if (block) this.inserted(block);
-        }
-        if (this.widgetOpen()) this.editingField = true;
-        else this.focus();
-      }, 0);
-    };
+    this.onRelease = this.onRelease.bind(this);
     this.onKeyDown = this.onKeyDown.bind(this);
     this.onFocus = this.onFocus.bind(this);
     this.onInput = () => {
@@ -324,6 +311,23 @@ export default class KeyboardEditor {
       if (hit) this.position = hit;
     }
 
+  }
+
+  onRelease() {
+    if (!this.pendingPointerFocus) return;
+    this.pendingPointerFocus = false;
+    setTimeout(() => {
+      if (!this.available() || !this.workspace || this.workspace.isDragging()) return;
+      if (this.draggingBlock) {
+        const block = this.workspace.getBlockById(this.draggingBlock);
+        this.draggingBlock = null;
+        if (block) this.inserted(block);
+      }
+      // Fast typing can open search or start an IME session before this timer runs.
+      if (this.popupOpen() || this.composing) return;
+      if (this.widgetOpen()) this.editingField = true;
+      else this.focus();
+    }, 0);
   }
 
   widgetOpen() {

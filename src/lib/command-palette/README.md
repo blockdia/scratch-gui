@@ -5,6 +5,8 @@ or `symbols`; `service.close()` cancels and restores focus. ActionHost registers
 `builtin/quick-open` (Mod+P), `builtin/command-palette` (Mod+Shift+P),
 `builtin/find-symbol` (Mod+F), and `builtin/navigate-back` / `navigate-forward`.
 The Edit menu invokes the same registered actions. All bindings are configurable.
+When the search field has focus, opening shortcuts require Ctrl, Cmd or Alt so
+typing a single-key shortcut can still enter search text.
 
 No prefix searches original sprite/stage/component targets, `>` discovers editor
 actions, and `@` searches the current target's symbols or the active costume/sound
@@ -36,9 +38,10 @@ symbols: `@v ` variables, `@l ` lists, `@c ` custom blocks, `@e ` events, and
 `@b ` broadcasts. Events include non-broadcast hat blocks such as flag, key,
 and clone starts; broadcasts have their own category. Text after the space
 still uses the usual fuzzy matching. A filter searches code symbols from any
-editor tab and selection activates the code tab. Costumes and sounds continue
-to follow the active tab without filters. Without the space, `@v` remains a
-normal name query. To search a name that begins with a filter code and a space,
+editor tab and selection activates the code tab. Clearing a filter restores
+results from the original tab. Previewing a costume or sound reopens its editor.
+Without the space, `@v` remains a normal name query.
+To search a name that begins with a filter code and a space,
 insert a space after `@`: `@ v 1` finds a list named `v 1` without treating `v`
 as a variable filter. `@l v 1` also finds that list.
 

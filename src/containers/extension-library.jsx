@@ -11,6 +11,7 @@ import extensionLibraryContent, {
     galleryMore
 } from '../lib/libraries/extensions/index.jsx';
 import extensionTags from '../lib/libraries/tw-extension-tags';
+import graphicExtensionFilters from '../lib/graphic-extension-filters';
 
 import LibraryComponent from '../components/library/library.jsx';
 import extensionIcon from '../components/action-menu/icon--sprite.svg';
@@ -163,14 +164,15 @@ class ExtensionLibrary extends React.PureComponent {
     render () {
         let library = null;
         if (this.state.gallery || this.state.galleryError || this.state.galleryTimedOut) {
-            library = extensionLibraryContent.map(toLibraryItem);
+            const filters = graphicExtensionFilters(this.props.vm);
+            library = extensionLibraryContent.filter(filters.builtin).map(toLibraryItem);
             library.push('---');
             if (this.state.gallery) {
                 library.push(toLibraryItem(galleryMore));
                 const locale = this.props.intl.locale;
                 library.push(
                     ...this.state.gallery
-                        .filter(i => !['faceSensing', 'stretch', 'clipping'].includes(i.extensionId))
+                        .filter(filters.gallery)
                         .map(i => translateGalleryItem(i, locale))
                         .map(toLibraryItem)
                 );

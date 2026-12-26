@@ -11,7 +11,7 @@ import {accessibleBinding, displayBinding, eventBinding} from '../../lib/editor-
 import styles from './shortcut-settings.css';
 
 const ShortcutSettings = ({intl}) => {
-    const [, refresh] = React.useState(0);
+    const [revision, refresh] = React.useState(0);
     const [query, setQuery] = React.useState('');
     const [bindingFilter, setBindingFilter] = React.useState('all');
     const [source, setSource] = React.useState('');
@@ -31,7 +31,8 @@ const ShortcutSettings = ({intl}) => {
         }
     }, [draft]);
     const t = name => intl.formatMessage(messages[name]);
-    const addonNames = React.useMemo(() => loadAddonSettingsMessages(intl.locale), [intl.locale]);
+    const addonNames = React.useMemo(() => actions.settingsOpen && loadAddonSettingsMessages(intl.locale),
+        [intl.locale, actions.settingsOpen]);
     const sourceName = id => (id === 'builtin' ? t('builtin') :
         intl.formatMessage(messages.addonSource, {
             name: addonNames[`${id}/@name`] || (addonManifests[id] || {}).name || id
@@ -79,9 +80,15 @@ const ShortcutSettings = ({intl}) => {
         actions.settingsOpen = false;
         actions.emit();
     };
-    const list = actions.listShortcuts();
-    const sources = [...new Set(list.map(action => action.source || 'builtin'))].sort();
-    const conflicts = draft ? actions.conflicts(draft.id, draft.bindings) : null;
+    // The host also renders on workspace changes. Rebuild only for registry updates while open.
+    const shortcuts = React.useMemo(() => {
+        if (!actions.settingsOpen) return null;
+        const list = actions.listShortcuts();
+        const index = actions.shortcutIndex(list);
+        const sources = [...new Set(list.map(action => action.source || 'builtin'))].sort();
+        const warnings = new Map(list.map(action => [action.id, actions.conflicts(action.id, action.bindings, index)]));
+        return {list, index, sources, warnings};
+    }, [actions.settingsOpen, revision]);
     const save = replace => {
         if (!actions.setBindings(draft.id, draft.bindings, replace)) cancel();
     };
@@ -98,15 +105,19 @@ const ShortcutSettings = ({intl}) => {
             }}
         >{'×'}</button>
     </div>) : null;
-    if (!actions.settingsOpen) return notice;
+    if (!shortcuts) return notice;
+    const {list, sources, warnings, index} = shortcuts;
+    const conflicts = draft ? actions.conflicts(draft.id, draft.bindings, index) : null;
     const customized = action => Object.prototype.hasOwnProperty.call(actions.overrides, action.id);
+    const search = query.toLocaleLowerCase();
+    const matches = action => !search ||
+        `${title(action)} ${action.id} ${sourceName(action.source)} ${action.bindings.join(' ')} ${
+            action.bindings.map(binding => displayBinding(binding, actions.mac)).join(' ')
+        }`.toLocaleLowerCase().includes(search);
     const filtered = list.filter(action => (!source || action.source === source) &&
         (bindingFilter === 'all' || (bindingFilter === 'custom' && customized(action)) ||
             (bindingFilter === 'assigned' && action.bindings.length > 0) ||
-            (bindingFilter === 'unbound' && !action.bindings.length)) &&
-        `${title(action)} ${action.id} ${sourceName(action.source)} ${action.bindings.join(' ')} ${
-            action.bindings.map(binding => displayBinding(binding, actions.mac)).join(' ')
-        }`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+            (bindingFilter === 'unbound' && !action.bindings.length)) && matches(action));
     return (<Modal
         className={styles.modal}
         contentLabel={t('shortcuts')}
@@ -175,7 +186,7 @@ const ShortcutSettings = ({intl}) => {
                 </div>
                 {!filtered.length && <p className={styles.empty}>{t('empty')}</p>}
                 {filtered.map(action => {
-                    const conflict = actions.conflicts(action.id, action.bindings);
+                    const conflict = warnings.get(action.id);
                     const warning = conflict.reserved.length ? t('reserved') :
                         (conflict.actions.length ? intl.formatMessage(messages.conflicts, {
                             names: conflict.actions.map(title).join(', ')

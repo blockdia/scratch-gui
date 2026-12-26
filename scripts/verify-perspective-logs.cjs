@@ -20,7 +20,7 @@ const assert = require('assert/strict');
             await page.getByTitle(/Switch to small stage|小舞台/).first()
                 .click();
         }
-        await page.evaluate(() => vm.extensionManager.loadExtensionIdSync('stretch'));
+        await page.evaluate(() => vm.extensionManager.loadExtensionIdSync('blockdiastretch'));
         const button = page.locator('[data-window-button$="debugger"]');
         await button.waitFor({state: 'visible'});
         for (const enabled of [false, true]) {
@@ -34,13 +34,13 @@ const assert = require('assert/strict');
                     vm.renameSprite(source.id, 'Perspective//Caller');
                     vm.setSpriteFolderContainer('Perspective', true);
                     const reference = useContainer ? '@container:Perspective' : '_myself_';
-                    const call = (name, args) => runtime.getOpcodeFunction(`stretch_${name}`)(
+                    const call = (name, args) => runtime.getOpcodeFunction(`blockdiastretch_${name}`)(
                         {TARGET: reference, ...args}, {target: source});
                     call('clearPerspective', {});
                     call('setPerspectiveCorner', {CORNER: 'tl', X: 30, Y: 0});
                     source.blocks.deleteAllBlocks();
                     source.blocks.createBlock({id: 'perspective-warning',
-                        opcode: 'stretch_changePerspectiveCorner',
+                        opcode: 'blockdiastretch_changePerspectiveCorner',
                         inputs: Object.fromEntries(['TARGET', 'X', 'Y']
                             .map(name => [name, {name, block: name, shadow: name}])),
                         fields: {CORNER: {name: 'CORNER', value: 'tr'}},
@@ -115,7 +115,7 @@ const assert = require('assert/strict');
         }
         const offsets = await page.evaluate(() => {
             vm.runtime.logger.clear();
-            vm.runtime.getOpcodeFunction('stretch_setPerspectiveCorner')({TARGET: '_myself_',
+            vm.runtime.getOpcodeFunction('blockdiastretch_setPerspectiveCorner')({TARGET: '_myself_',
                 CORNER: 'tl',
                 X: 1001,
                 Y: 0}, {target: vm.editingTarget});

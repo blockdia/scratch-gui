@@ -10,6 +10,7 @@ module.exports = {
         '<rootDir>/test/containers/folder-references.test.js',
         '<rootDir>/test/unit/lib/container-properties.test.js',
         '<rootDir>/test/unit/lib/container-native-messages.test.js',
+        '<rootDir>/test/unit/lib/graphic-extension-filters.test.js',
         '<rootDir>/test/unit/lib/folders.test.js', '<rootDir>/test/unit/lib/folder-order.test.js',
         '<rootDir>/test/unit/addons/layer-manager.test.js',
         '<rootDir>/test/containers/layer-manager.test.js',

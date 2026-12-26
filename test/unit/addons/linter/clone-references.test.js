@@ -125,12 +125,17 @@ test.each(['containers_id', 'containers_originalId', 'containers_parentId', 'con
     }
 );
 
-test('public container IDs never become the relative self sentinel or an ancestry-only delete path', () => {
+test('ancestry-only deletion accepts only the escaped sentinel name and checks its actual ancestry', () => {
     const context = {containers: [{path: 'Group'}, {path: '_mycontainer_'}]};
     expect(run([target('Stage', operation('containers_id', {CONTAINER: '@container:_mycontainer_'}))],
         ['invalid-container'], context).rows).toEqual([]);
     expect(run([target('Group//Cat', operation('containers_deleteClone', {CONTAINER: '@container:Group'}))],
         ['invalid-container'], context).rows).toMatchObject([{reason: 'reason-invalid-container-ancestry'}]);
+    const menu = operation('containers_deleteClone', {CONTAINER: '@container:_mycontainer_'},
+        'containers_menu_ancestorContainers');
+    expect(run([target('_mycontainer_//Cat', menu)], ['invalid-container'], context).rows).toEqual([]);
+    expect(run([target('Group//Cat', menu)], ['invalid-container'], context).rows)
+        .toMatchObject([{reason: 'reason-invalid-container-ancestry'}]);
 });
 
 test.each([['clones_cloneId', Clones, '@clone:'], ['containers_cloneId', Containers, '@container-clone:']])(

@@ -12,6 +12,93 @@ const visit = (node, fn) => {
     }
 };
 const name = node => node && (node.name || node.value);
+// Follow the webpack aliases, including the fallback for unbuilt scratch-blocks.
+const sourceRoots = (env = process.env) => {
+    const local = env.BLOCKDIA_LOCAL_PACKAGES === '1';
+    const root = env.BLOCKDIA_LOCAL_ROOT || path.resolve(__dirname, '../..');
+    const blocks = path.resolve(root, 'scratch-blocks');
+    return {
+        vmRoot: local ? path.resolve(root, 'scratch-vm') : path.dirname(require.resolve('scratch-vm/package.json')),
+        blocksRoot: local && fs.existsSync(path.join(blocks, 'dist/vertical.js')) ?
+            blocks : path.dirname(require.resolve('scratch-blocks/package.json'))
+    };
+};
+// Follow object spreads and local descriptor factories inside getInfo. Only
+// resolve the fields used by the audit, never evaluate argument or label code.
+const descriptor = (node, helpers, file, params = new Map(), depth = 0) => {
+    const resolve = value => (value && value.type === 'Identifier' && params.get(value.name)) || value;
+    const expr = resolve(node);
+    if (depth > 12) throw new Error(`Audit recursive block helper in ${file}`);
+    if (expr.type === 'CallExpression') {
+        const helper = helpers.get(name(expr.callee));
+        if (!helper) throw new Error(`Audit unknown block helper in ${file}:${expr.loc.start.line}`);
+        const args = new Map(helper.params.map((param, i) => [name(param), resolve(expr.arguments[i])]));
+        return descriptor(helper.body, helpers, file, args, depth + 1);
+    }
+    if (expr.type !== 'ObjectExpression') throw new Error(`Audit dynamic block in ${file}:${expr.loc.start.line}`);
+    const fields = {};
+    for (const prop of expr.properties) {
+        if (prop.type === 'SpreadElement') {
+            const spread = prop.argument;
+            // Conditional tooltip spreads do not affect opcode or target scope.
+            if (spread.type === 'ConditionalExpression' &&
+                [spread.consequent, spread.alternate].every(branch => branch.type === 'ObjectExpression' &&
+                    branch.properties.every(item => name(item.key) === 'tooltip'))) continue;
+            Object.assign(fields, descriptor(spread, helpers, file, params, depth + 1));
+        } else if (['opcode', 'filter', 'componentTypes'].includes(name(prop.key))) {
+            fields[name(prop.key)] = resolve(prop.value);
+        }
+    }
+    return fields;
+};
+const inspectExtension = (method, file, fallbackId, add) => {
+    const helpers = new Map();
+    for (const node of method.body.body) {
+        if (node.type === 'VariableDeclaration') {
+            for (const {id, init} of node.declarations) {
+                if (init && init.type === 'ArrowFunctionExpression') helpers.set(name(id), init);
+            }
+        }
+        if (node.type !== 'ReturnStatement') continue;
+        if (!node.argument || node.argument.type !== 'ObjectExpression') {
+            throw new Error(`Audit dynamic getInfo in ${file}`);
+        }
+        const field = key => node.argument.properties.find(item => name(item.key) === key);
+        const id = field('id');
+        const blocks = field('blocks');
+        const menus = field('menus');
+        if (!id || !blocks || blocks.value.type !== 'ArrayExpression' ||
+            (menus && menus.value.type !== 'ObjectExpression')) {
+            throw new Error(`Audit dynamic extension declaration in ${file}`);
+        }
+        const extension = id.value.value || fallbackId;
+        if (menus) {
+            for (const prop of menus.value.properties) add(`${extension}_menu_${name(prop.key)}`, file, 'menu');
+        }
+        for (const block of blocks.value.elements) {
+            if (block.type === 'StringLiteral') continue;
+            const fields = descriptor(block, helpers, file);
+            if (!fields.opcode) continue; // Labels and buttons
+            if (fields.opcode.type !== 'StringLiteral') throw new Error(`Audit dynamic opcode in ${file}`);
+            const opcode = fields.opcode.value;
+            const metadata = {};
+            for (const key of ['filter', 'componentTypes']) {
+                const value = fields[key];
+                if (!value) continue;
+                if (value.type !== 'ArrayExpression') throw new Error(`Audit dynamic ${key} in ${file}: ${opcode}`);
+                metadata[key] = value.elements.map(item => {
+                    if (item.type === 'StringLiteral') return item.value;
+                    if (key === 'filter' && item.type === 'MemberExpression' &&
+                        name(item.object) === 'TargetType' && ['SPRITE', 'STAGE'].includes(name(item.property))) {
+                        return name(item.property).toLowerCase();
+                    }
+                    throw new Error(`Audit unknown ${key} in ${file}: ${opcode}`);
+                });
+            }
+            add(`${extension}_${opcode}`, file, 'extension', metadata);
+        }
+    }
+};
 const inventory = (vmRoot, blocksRoot) => {
     const result = {};
     const add = (opcode, source, kind, metadata = {}) => {
@@ -31,33 +118,8 @@ const inventory = (vmRoot, blocksRoot) => {
                     }
                 });
             }
-            if (extension && node.type === 'ObjectExpression') {
-                const prop = key => node.properties.find(item => name(item.key) === key);
-                const opcode = prop('opcode');
-                if (opcode && opcode.value.type === 'StringLiteral') {
-                    const metadata = {};
-                    for (const key of ['filter', 'componentTypes']) {
-                        const value = prop(key);
-                        if (!value) continue;
-                        if (value.value.type !== 'ArrayExpression') {
-                            throw new Error(`Audit dynamic ${key} in ${file}: ${opcode.value.value}`);
-                        }
-                        metadata[key] = value.value.elements.map(item => {
-                            if (item.type === 'StringLiteral') return item.value;
-                            if (key === 'filter' && item.type === 'MemberExpression' &&
-                                name(item.object) === 'TargetType' &&
-                                ['SPRITE', 'STAGE'].includes(name(item.property))) {
-                                return name(item.property).toLowerCase();
-                            }
-                            throw new Error(`Audit unknown ${key} in ${file}: ${opcode.value.value}`);
-                        });
-                    }
-                    add(`${extension}_${opcode.value.value}`, file, 'extension', metadata);
-                }
-            }
-            if (extension && node.type === 'ObjectProperty' && name(node.key) === 'menus' &&
-                node.value.type === 'ObjectExpression') {
-                for (const prop of node.value.properties) add(`${extension}_menu_${name(prop.key)}`, file, 'menu');
+            if (extension && node.type === 'ClassMethod' && name(node.key) === 'getInfo') {
+                inspectExtension(node, file, extension, add);
             }
         });
     };
@@ -100,9 +162,11 @@ const compare = actual => {
 };
 module.exports = inventory;
 module.exports.compare = compare;
+module.exports.sourceRoots = sourceRoots;
 if (require.main === module) {
-    const vmRoot = process.argv[2] || path.dirname(require.resolve('scratch-vm/package.json'));
-    const blocksRoot = process.argv[3] || path.dirname(require.resolve('scratch-blocks/package.json'));
+    const roots = sourceRoots();
+    const vmRoot = process.argv[2] || roots.vmRoot;
+    const blocksRoot = process.argv[3] || roots.blocksRoot;
     const actual = inventory(vmRoot, blocksRoot);
     const {missing, stale, changedScopes} = compare(actual);
     if (missing.length || stale.length || changedScopes.length) {

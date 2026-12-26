@@ -68,6 +68,25 @@ test('nested sprite normalization retains exact stage and clone slots', () => {
     expect(vm.runtime.targets).toEqual([one, clone, three, stage, two, root]);
 });
 
+test('dragging costume folders preserves the original and each clone by costume identity', () => {
+    const target = createTarget('actor');
+    vm.editingTarget = target;
+    target.sprite.costumes = assets(['A//one', 'A//two', 'B//one', 'B//two']);
+    const before = target.sprite.costumes.slice();
+    const clones = [1, 3].map(index => {
+        const clone = target.sprite.createClone();
+        vm.runtime.addTarget(clone);
+        clone.currentCostume = index;
+        return clone;
+    });
+    reorderFolderItems(vm, 'COSTUME', [2, 3, 0, 1]);
+    expect(target.sprite.costumes).toEqual([before[2], before[3], before[0], before[1]]);
+    expect(target.getCurrentCostume()).toBe(before[0]);
+    expect(clones[0].getCurrentCostume()).toBe(before[1]);
+    expect(clones[1].getCurrentCostume()).toBe(before[3]);
+    expect(normalizeFolderOrder(vm)).toBe(false);
+});
+
 test('new sound callbacks run before normalization and keep selecting the added sound', async () => {
     jest.useFakeTimers();
     const target = createTarget('actor');

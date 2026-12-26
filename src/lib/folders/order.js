@@ -1,13 +1,17 @@
-import {buildFolderTree} from './index';
+import {buildFolderTree, reorderAssets} from './index';
 
 export const FOLDER_ORDER_CHANGED = 'FOLDER_ORDER_CHANGED';
 
 // Flatten exactly the same grouping the editor displays, retaining first
 // occurrence order for folders and for the members inside each folder.
 export const groupedFolderOrder = (items, nested = false) => {
-    const flatten = nodes => nodes.reduce((indices, node) => indices.concat(node.type === 'folder' ?
-        flatten(node.children) : node.sprite.index), []);
-    return flatten(buildFolderTree(items, nested));
+    const indices = [];
+    const visit = nodes => nodes.forEach(node => {
+        if (node.type === 'folder') visit(node.children);
+        else indices.push(node.sprite.index);
+    });
+    visit(buildFolderTree(items, nested));
+    return indices;
 };
 
 export const remapAssetSelection = (before, after, index) => {
@@ -27,21 +31,8 @@ export const normalizeFolderOrder = vm => {
         const soundChanged = soundOrder.some((index, position) => index !== position);
         if (!costumeChanged && !soundChanged) return;
 
-        // Costumes are shared by the original and its clones, but every target
-        // has its own currentCostume index. Preserve each running appearance.
-        const appearances = targets.filter(item => item.sprite === target.sprite)
-            .map(item => [item, beforeCostumes[item.currentCostume]]);
-        costumeOrder.forEach((oldIndex, position) => {
-            const index = target.sprite.costumes.indexOf(beforeCostumes[oldIndex]);
-            if (index !== position) vm.reorderCostume(target.id, index, position);
-        });
-        soundOrder.forEach((oldIndex, position) => {
-            const index = target.sprite.sounds.indexOf(beforeSounds[oldIndex]);
-            if (index !== position) vm.reorderSound(target.id, index, position);
-        });
-        appearances.forEach(([item, costume]) => {
-            if (costume) item.currentCostume = target.sprite.costumes.indexOf(costume);
-        });
+        if (costumeChanged) reorderAssets(vm, target, 'COSTUME', beforeCostumes, costumeOrder);
+        if (soundChanged) reorderAssets(vm, target, 'SOUND', beforeSounds, soundOrder);
         vm.emit(FOLDER_ORDER_CHANGED, {targetId: target.id, beforeCostumes, beforeSounds});
         changed = true;
     });

@@ -23,8 +23,8 @@ or moving the last member removes the folder (and any now-empty ancestors).
   asset names that themselves contain `//`. Disabling the edit option shows the
   full path on focus. Editing semantics are fixed until blur, even if settings
   change during an edit. All rendering and rename logic lives in the GUI.
-- Rename/move use VM APIs, preallocate collision-free names and temporarily
-  rename affected entries to prevent reference cascades. Sprite menu references,
+- Rename and move operations allocate unique names before calling the VM. Only
+  entries whose old names are reused need temporary names. Sprite menu references,
   costume/sound references and component costume bindings follow the final names.
 - Members are kept contiguous in the actual resource order, matching the displayed
   group order and the original addon's behavior. Normalization runs after import,
@@ -40,7 +40,9 @@ or moving the last member removes the folder (and any now-empty ancestors).
   captured at drag start so moving placeholders cannot change their own drop
   targets. One operation plan drives both preview and drop, and completion checks
   the resource snapshot. Folder moves cannot target descendants or silently merge
-  two existing folders.
+  two existing folders. Removing a sprite folder checks each promoted subfolder
+  before changing names or container metadata. If a sibling already uses that
+  path, the editor shows the conflict and leaves both trees intact.
 - Asset drags follow the original folder boundaries: moving upward onto a folder
   puts the item before it; moving downward enters an open folder or passes a
   closed one. Whole asset folders reorder as a unit and cannot become nested.

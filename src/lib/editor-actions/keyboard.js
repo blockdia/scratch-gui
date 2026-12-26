@@ -1,5 +1,5 @@
 import {editableTarget, hasModal} from './context';
-import {eventBinding, resolveBinding} from './keys';
+import {eventBinding} from './keys';
 
 // A single capture listener runs before legacy document listeners. Keyup is never consumed.
 export class ShortcutController {
@@ -41,17 +41,14 @@ export class ShortcutController {
         const context = this.context(event.target);
         registry.context = context;
         // The proxy's printable input belongs to type-to-search and IME.
-        if (context.area === 'keyboard' && Array.from(event.key).length === 1 &&
+        if ((context.editing || (context.area === 'keyboard' && Array.from(event.key).length === 1)) &&
             !event.ctrlKey && !event.metaKey && !event.altKey) return;
-        const resolved = resolveBinding(binding, registry.mac);
-        const matches = registry.listActions(context).filter(action => action.available &&
-            (!context.editing || (action.allowInInput && (event.ctrlKey || event.metaKey || event.altKey))) &&
-            action.bindings.some(key => resolveBinding(key, registry.mac) === resolved));
+        const matches = registry.matchActions(binding, context);
         if (!matches.length) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.repeat) return;
-        if (matches.length > 1 || matches.some(action => registry.conflicts(action.id, [binding]).reserved.length)) {
+        if (matches.length > 1 || registry.reservedBindings(matches[0].id, [binding]).length) {
             registry.report('conflict', matches.map(action => action.id));
             return;
         }

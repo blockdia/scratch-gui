@@ -84,19 +84,46 @@ const unusedName = (name, used, sprite = true) => {
     return candidate;
 };
 
-// Allocate all final names before calling VM APIs, then use temporary names to
-// avoid reference cascades when an old name equals another member's new name.
+// Removing a folder lifts each immediate child into its parent. A matching
+// sibling would merge entire subtrees, even if their sprites all have unique names.
+const folderConflict = (entries, {source, destination, dissolve}) => {
+    const paths = new Set(folderPaths(entries));
+    if (!dissolve) return paths.has(destination) ? destination : null;
+    for (const path of paths) {
+        const {folder, basename} = splitName(path);
+        if (folder !== source) continue;
+        const promoted = joinName(destination, basename);
+        if (promoted !== source && paths.has(promoted)) return promoted;
+    }
+    return null;
+};
+
+// Allocate all final names before calling VM APIs.
 export const renameEntries = (vm, kind, changes, targetId = vm.editingTarget && vm.editingTarget.id,
     folderMove = null) => {
     const entries = getEntries(vm, kind, targetId);
-    const changed = entries.filter(entry => changes.has(entry.id) && changes.get(entry.id) !== entry.name);
+    const changed = [];
+    const used = new Set();
+    for (const entry of entries) {
+        if (changes.has(entry.id) && changes.get(entry.id) !== entry.name) changed.push(entry);
+        else used.add(entry.name);
+    }
     if (!changed.length) return;
     // Reject the entire transaction before temporary names or container paths can change.
     if (kind === 'SPRITE' && changed.some(entry =>
         hasReservedSpritePrefix(changes.get(entry.id)))) return false;
-    const used = new Set(entries.filter(entry => !changed.includes(entry)).map(entry => entry.name));
+    if (kind === 'SPRITE' && folderMove) {
+        const conflict = folderConflict(entries, folderMove);
+        if (conflict) {
+            if (folderMove.onConflict) folderMove.onConflict(conflict);
+            return false;
+        }
+    }
     const names = changed.map(entry => unusedName(changes.get(entry.id), used, kind === 'SPRITE'));
-    entries.forEach(entry => used.add(entry.name));
+    // Only old names reused by a destination need to be freed first. Each VM
+    // rename scans block references, so ordinary moves should take one pass.
+    const overlaps = changed.filter(entry => used.has(entry.name));
+    if (overlaps.length) changed.forEach(entry => used.add(entry.name));
     const target = vm.runtime.getTargetById(targetId);
     const rename = (entry, name) => {
         if (kind === 'SPRITE') vm.renameSprite(entry.id, name);
@@ -108,9 +135,11 @@ export const renameEntries = (vm, kind, changes, targetId = vm.editingTarget && 
     if (isSprite) containers.beginUpdate();
     try {
         if (isSprite && folderMove) {
-            containers.move(folderMove.source, folderMove.destination, folderMove.dissolve);
+            if (containers.move(folderMove.source, folderMove.destination, folderMove.dissolve) === false) {
+                return false;
+            }
         }
-        changed.forEach(entry => rename(entry, unusedName('__blockdia_folder_move__', used)));
+        overlaps.forEach((entry, index) => rename(entry, unusedName(`__blockdia_folder_move_${index}__`, used)));
         changed.forEach((entry, index) => rename(entry, names[index]));
     } finally {
         if (isSprite) containers.endUpdate();
@@ -122,7 +151,7 @@ export const renameEntries = (vm, kind, changes, targetId = vm.editingTarget && 
 
 export const splitItemName = (name, kind) => splitName(name, kind === 'SPRITE');
 
-export const moveFolder = (vm, kind, source, destination, targetId) => {
+export const moveFolder = (vm, kind, source, destination, targetId, onConflict) => {
     if (kind !== 'SPRITE' && destination && !validFolderName(destination)) return false;
     if (source === destination || (destination && isWithin(destination, source))) return false;
     const changes = new Map();
@@ -132,25 +161,40 @@ export const moveFolder = (vm, kind, source, destination, targetId) => {
         }
     });
     return renameEntries(vm, kind, changes, targetId,
-        {source, destination, dissolve: destination === parentFolder(source)}) !== false;
+        {source, destination, dissolve: destination === parentFolder(source), onConflict}) !== false;
+};
+
+// A sprite shares costumes across its clones, but VM reorderCostume only
+// remaps the caller. Keep every instance on its own costume for both drags
+// and automatic grouping, without changing the rendered skin.
+export const reorderAssets = (vm, target, kind, before, order) => {
+    const costumes = kind === 'COSTUME';
+    const items = costumes ? target.sprite.costumes : target.sprite.sounds;
+    const appearances = costumes ? target.sprite.clones.map(item => [item, before[item.currentCostume]]) : [];
+    order.forEach((oldIndex, position) => {
+        const index = items.indexOf(before[oldIndex], position);
+        if (index === position) return;
+        if (costumes) vm.reorderCostume(target.id, index, position);
+        else vm.reorderSound(target.id, index, position);
+    });
+    appearances.forEach(([item, costume]) => {
+        if (costume) item.currentCostume = items.indexOf(costume);
+    });
 };
 
 export const reorderFolderItems = (vm, kind, order, targetId = vm.editingTarget && vm.editingTarget.id) => {
     const original = getEntries(vm, kind, targetId);
     if (order.length !== original.length || new Set(order).size !== original.length ||
         order.some(index => !original[index])) return;
-    order.forEach((oldIndex, newIndex) => {
-        const value = original[oldIndex].value;
-        if (kind === 'SPRITE') {
-            const current = vm.runtime.targets.indexOf(value);
+    if (kind === 'SPRITE') {
+        order.forEach((oldIndex, newIndex) => {
+            const current = vm.runtime.targets.indexOf(original[oldIndex].value);
             const anchor = getEntries(vm, kind)[newIndex].value;
             vm.reorderTarget(current, vm.runtime.targets.indexOf(anchor));
-        } else {
-            const current = getEntries(vm, kind, targetId).findIndex(entry => entry.value === value);
-            if (kind === 'COSTUME') vm.reorderCostume(targetId, current, newIndex);
-            else vm.reorderSound(targetId, current, newIndex);
-        }
-    });
+        });
+    } else if (order.length) {
+        reorderAssets(vm, vm.runtime.getTargetById(targetId), kind, original.map(entry => entry.value), order);
+    }
     vm.emitTargetsUpdate();
     vm.runtime.emitProjectChanged();
 };

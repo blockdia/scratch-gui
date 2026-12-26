@@ -3,6 +3,39 @@ import {positionsForBlock, navigate, resolvePosition, firstPosition, editableFie
 import SettingsStore from '../../../src/addons/settings-store';
 import KeyboardEditor from '../../../src/addons/addons/keyboard-editing/keyboard-editor';
 
+test('a delayed workspace click does not take focus from a new search or interrupt composition', () => {
+    jest.useFakeTimers();
+    let searching = false;
+    const editor = {
+        available: () => true,
+        workspace: {isDragging: () => false},
+        widgetOpen: () => false,
+        popupOpen: () => searching,
+        focus: jest.fn()
+    };
+    const release = () => {
+        editor.pendingPointerFocus = true;
+        KeyboardEditor.prototype.onRelease.call(editor);
+    };
+    try {
+        release();
+        searching = true;
+        jest.runOnlyPendingTimers();
+        expect(editor.focus).not.toHaveBeenCalled();
+        searching = false;
+        release();
+        editor.composing = true;
+        jest.runOnlyPendingTimers();
+        expect(editor.focus).not.toHaveBeenCalled();
+        editor.composing = false;
+        release();
+        jest.runOnlyPendingTimers();
+        expect(editor.focus).toHaveBeenCalledTimes(1);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 test('custom procedure dialogs suspend keyboard workspace ownership', () => {
     const state = {editorTab: {activeTabIndex: 0}, customProcedures: {active: false}};
     const editor = {

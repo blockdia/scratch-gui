@@ -90,8 +90,10 @@ export const containerProblem = (block, target, paths, input, limit) => {
     }
     let name = Cast.toString(value);
     const self = name === '_mycontainer_';
-    // The legacy ancestry-only deletion block accepts paths, not public IDs.
-    if (block.opcode === 'containers_deleteClone' && reservedReference(name)) return {detail: 'ancestry', name};
+    // The ancestry-only menu escapes the literal folder name matching the relative sentinel.
+    if (block.opcode === 'containers_deleteClone' && reservedReference(name) && name !== '@container:_mycontainer_') {
+        return {detail: 'ancestry', name};
+    }
     if (cloneReference(name, '@container-clone:')) {
         limit('runtime-clone');
         return null;
@@ -141,6 +143,11 @@ export const resourceReference = (block, target, stage, input) => {
         return {owner: target, kind: 'sound', value: input(block, 'SOUND_MENU')};
     }
     if (op === 'looks_switchcostumeto') return {owner: target, kind: 'costume', value: input(block, 'COSTUME')};
+    if (op === 'clipping_setMask' && !target.isStage) {
+        // Mask names are exact, even if numeric. The current costume is resolved when the script runs.
+        const value = input(block, 'COSTUME');
+        return {owner: target, kind: 'costume', value: value === '_current_' ? UNKNOWN : value, exact: true};
+    }
     if (['looks_switchbackdropto', 'looks_switchbackdroptoandwait'].includes(op)) {
         return {owner: stage, kind: 'costume', value: input(block, 'BACKDROP'), backdrop: true};
     }

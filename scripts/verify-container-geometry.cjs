@@ -25,7 +25,7 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
             await page.waitForFunction(() => vm.renderer.canvas.getBoundingClientRect().width <= 241);
         }
         await page.evaluate(async () => {
-            await vm.extensionManager.loadExtensionURL('stretch');
+            await vm.extensionManager.loadExtensionURL('blockdiastretch');
             await vm.extensionManager.loadExtensionURL('clipping');
             await vm.extensionManager.loadExtensionURL('pen');
             vm.setRuntimeOptions({fencing: false});
@@ -70,7 +70,7 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
         const referenceFrames = await page.evaluate(() => {
             const before = vm.renderer.getContainerGeometryFrame('Group');
             vm.setSpriteContainerTransform('Group', {direction: 45});
-            window.callGeometry('stretch_fitFrame', {CONTAINER: '@container:Group'});
+            window.callGeometry('blockdiastretch_fitFrame', {CONTAINER: '@container:Group'});
             const after = vm.runtime.spriteContainers.get('Group').geometry.frame;
             vm.setSpriteContainerTransform('Group', {direction: 90});
             return {before, after};
@@ -80,12 +80,12 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
         console.log('PASS reference frame captures local content bounds independently of container rotation');
         const ordinary = await page.evaluate(() => {
             const target = vm.editingTarget;
-            window.callGeometry('stretch_set', {TARGET: '_mycontainer_', X: 200, Y: 50});
+            window.callGeometry('blockdiastretch_set', {TARGET: '_mycontainer_', X: 200, Y: 50});
             const result = {pixels: [[0, 0], [90, 0], [110, 0], [0, 20]].map(p => window.pixel(...p)),
                 size: target.getWorldSize(),
                 state: target.size,
                 surfaces: vm.renderer._containerCompositor.pool.length};
-            window.callGeometry('stretch_set', {TARGET: '@container:Group', X: 100, Y: 100});
+            window.callGeometry('blockdiastretch_set', {TARGET: '@container:Group', X: 100, Y: 100});
             return result;
         });
         [red, blue, white, white].forEach((color, i) => near(ordinary.pixels[i], color));
@@ -112,8 +112,9 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
         console.log('PASS zero-axis fencing, safe world setters and recovery');
 
         const warp = await page.evaluate(() => {
-            window.callGeometry('stretch_setFrame', {CONTAINER: '_mycontainer_', X: 0, Y: 0, WIDTH: 100, HEIGHT: 60});
-            window.callGeometry('stretch_setPerspective', {TARGET: '_mycontainer_',
+            window.callGeometry('blockdiastretch_setFrame',
+                {CONTAINER: '_mycontainer_', X: 0, Y: 0, WIDTH: 100, HEIGHT: 60});
+            window.callGeometry('blockdiastretch_setPerspective', {TARGET: '_mycontainer_',
                 TLX: 20,
                 TLY: 0,
                 TRX: -20,
@@ -130,14 +131,30 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
         [red, white, blue].forEach((color, i) => near(warp.pixels[i], color));
         assert.deepEqual(warp.hits, [true, false, true]);
         console.log('PASS whole-container perspective GPU pixels and inverse CPU picking');
+        const zeroBorders = await page.evaluate(() => {
+            window.callGeometry('blockdiastretch_clearPerspective', {TARGET: '_mycontainer_'});
+            window.callGeometry('blockdiastretch_setSize', {TARGET: '_mycontainer_', WIDTH: 200, HEIGHT: 120});
+            const d = vm.renderer._allDrawables[vm.editingTarget.drawableID];
+            const points = [[0, -45], [85, 0], [110, 0], [0, 70]];
+            return [[0, 0, 0], [10, 8, 12]].map(([LEFT, TOP, BOTTOM]) => {
+                window.callGeometry('blockdiastretch_setBorders',
+                    {TARGET: '_mycontainer_', LEFT, RIGHT: 0, TOP, BOTTOM});
+                d.updateCPURenderAttributes();
+                return {pixels: points.map(p => window.pixel(...p)), hits: points.map(p => d.isTouching(p))};
+            });
+        });
+        for (const {pixels, hits} of zeroBorders) {
+            [red, blue, white, white].forEach((color, i) => near(pixels[i], color));
+            assert.deepEqual(hits, [true, true, false, false]);
+        }
+        console.log('PASS container nine-slice GPU pixels and CPU picking with four or one zero margins');
         const nine = await page.evaluate(() => {
-            window.callGeometry('stretch_clearPerspective', {TARGET: '_mycontainer_'});
-            window.callGeometry('stretch_setBorders', {TARGET: '_mycontainer_',
+            window.callGeometry('blockdiastretch_setBorders', {TARGET: '_mycontainer_',
                 LEFT: 10,
                 RIGHT: 20,
                 TOP: 8,
                 BOTTOM: 12});
-            window.callGeometry('stretch_setSize', {TARGET: '_mycontainer_', WIDTH: 200, HEIGHT: 80});
+            window.callGeometry('blockdiastretch_setSize', {TARGET: '_mycontainer_', WIDTH: 200, HEIGHT: 80});
             // Sample region interiors: small-stage linear filtering blends pixels near slice borders.
             return [-95, -80, 0, 65, 90, 110].map(x => window.pixel(x, 0));
         });
@@ -145,7 +162,7 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
         console.log('PASS container nine-slice preserves borders across split cells');
         const fixed = await page.evaluate(() => {
             const target = vm.editingTarget;
-            window.callGeometry('stretch_setPerspective', {TARGET: '_mycontainer_',
+            window.callGeometry('blockdiastretch_setPerspective', {TARGET: '_mycontainer_',
                 TLX: 20,
                 TLY: 0,
                 TRX: -20,
@@ -218,7 +235,7 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
             });
             const before = JSON.stringify(vm.runtime.spriteContainers.get('Group').geometry);
             const clone = vm.runtime.spriteContainers.createClone('Group')[0];
-            window.callGeometry('stretch_setSize', {TARGET: '_mycontainer_', WIDTH: 300, HEIGHT: 100}, clone);
+            window.callGeometry('blockdiastretch_setSize', {TARGET: '_mycontainer_', WIDTH: 300, HEIGHT: 100}, clone);
             const independent = JSON.stringify(vm.runtime.spriteContainers.get('Group').geometry) === before;
             vm.runtime.stopAll();
             return {points, independent, frame: vm.runtime.spriteContainers.get('Group').geometry.frame};
@@ -259,15 +276,15 @@ const near = (actual, expected, tolerance = 3) => actual.forEach((n, i) =>
                             [name, {name, block, shadow: block}]))});
                 };
                 add('g-flag', 'event_whenflagclicked', null, 'g-stretch');
-                const blocks = [['g-stretch', 'stretch_set', {X: 150, Y: 70}],
-                    ['g-size', 'stretch_setSize', {WIDTH: 220, HEIGHT: 90}],
-                    ['g-corner', 'stretch_setPerspectiveCorner', {X: 15, Y: 0}]];
+                const blocks = [['g-stretch', 'blockdiastretch_set', {X: 150, Y: 70}],
+                    ['g-size', 'blockdiastretch_setSize', {WIDTH: 220, HEIGHT: 90}],
+                    ['g-corner', 'blockdiastretch_setPerspectiveCorner', {X: 15, Y: 0}]];
                 blocks.forEach(([id, opcode, values], i) => {
                     add(id, opcode, i ? blocks[i - 1][0] : 'g-flag', i < 2 ? blocks[i + 1][0] : null,
                         {TARGET: `${id}-target`,
                             ...Object.fromEntries(Object.keys(values).map(k => [k, `${id}-${k}`]))},
                         opcode.endsWith('Corner') ? {CORNER: 'tl'} : {});
-                    add(`${id}-target`, 'stretch_menu_objects', id, null, {}, {objects: '_mycontainer_'}, true);
+                    add(`${id}-target`, 'blockdiastretch_menu_objects', id, null, {}, {objects: '_mycontainer_'}, true);
                     Object.entries(values).forEach(([k, v]) => add(`${id}-${k}`, 'math_number', id, null,
                         {}, {NUM: v}, true));
                 });

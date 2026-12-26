@@ -13,7 +13,7 @@ const assert = require('assert/strict');
             await page.goto(process.env.COMPONENTS_EDITOR_URL || 'http://127.0.0.1:8614/editor.html');
             await page.waitForFunction(() => window.vm && vm.editingTarget && window.ScratchBlocks);
             await page.evaluate(async () => {
-                await vm.extensionManager.loadExtensionURL('stretch');
+                await vm.extensionManager.loadExtensionURL('blockdiastretch');
                 await vm.extensionManager.loadExtensionURL('clipping');
                 vm.renameSprite(vm.editingTarget.id, 'Panel//Sprite');
                 vm.setSpriteFolderContainer('Panel', true);
@@ -21,19 +21,19 @@ const assert = require('assert/strict');
             await page.waitForFunction(() => window.ScratchBlocks.getMainWorkspace().getFlyout()
                 .getWorkspace()
                 .getTopBlocks(false)
-                .some(block => block.type === 'stretch_setFrame'));
+                .some(block => block.type === 'blockdiastretch_setFrame'));
             const ordinary = await page.evaluate(() => {
                 const main = window.ScratchBlocks.getMainWorkspace();
                 const blocks = main.getFlyout().getWorkspace()
                     .getTopBlocks(false);
-                const find = type => blocks.find(block => block.type === `stretch_${type}`);
+                const find = type => blocks.find(block => block.type === `blockdiastretch_${type}`);
                 const frame = find('setFrame');
                 const menu = frame.getInputTargetBlock('CONTAINER').getField('containers');
                 return {text: find('set').toString(),
                     generalBordersHavePart: Boolean(find('setBorders').getInput('PART')),
                     frameHasTarget: Boolean(frame.getInput('TARGET')),
                     frameChoices: menu.getOptions().map(item => item[1]),
-                    partBlocks: blocks.filter(block => ['stretch_setPartBorders', 'stretch_partBorder']
+                    partBlocks: blocks.filter(block => ['blockdiastretch_setPartBorders', 'blockdiastretch_partBorder']
                         .includes(block.type)).length};
             });
             assert(!ordinary.generalBordersHavePart);
@@ -48,17 +48,18 @@ const assert = require('assert/strict');
             await page.waitForFunction(() => window.ScratchBlocks.getMainWorkspace().getFlyout()
                 .getWorkspace()
                 .getTopBlocks(false)
-                .some(block => block.type === 'stretch_setPartBorders'));
+                .some(block => block.type === 'blockdiastretch_setPartBorders'));
             const component = await page.evaluate(() => {
                 const blockly = window.ScratchBlocks;
                 const main = blockly.getMainWorkspace();
                 const blocks = main.getFlyout().getWorkspace()
                     .getTopBlocks(false);
                 const find = type => blocks.find(block => block.type === type);
-                const part = find('stretch_setPartBorders');
+                const part = find('blockdiastretch_setPartBorders');
                 const field = part.getInputTargetBlock('PART').getField('parts');
-                const opcodes = ['stretch_set', 'stretch_setBorders', 'stretch_setPartBorders',
-                    'stretch_setPerspective', 'stretch_setFrame', 'clipping_setMaskBounds', 'clipping_setMaskRegion'];
+                const opcodes = ['blockdiastretch_set', 'blockdiastretch_setBorders', 'blockdiastretch_setPartBorders',
+                    'blockdiastretch_setPerspective', 'blockdiastretch_setFrame',
+                    'clipping_setMaskBounds', 'clipping_setMaskRegion'];
                 main.clear();
                 main.setScale(0.6);
                 let y = 20;
@@ -71,7 +72,7 @@ const assert = require('assert/strict');
                         width: copy.getHeightWidth().width,
                         height: copy.getHeightWidth().height};
                 });
-                const setter = main.getTopBlocks(false).find(block => block.type === 'stretch_setPartBorders');
+                const setter = main.getTopBlocks(false).find(block => block.type === 'blockdiastretch_setPartBorders');
                 setter.getInputTargetBlock('PART').getField('parts')
                     .setValue('fill');
                 const xml = blockly.Xml.blockToDom(setter);
@@ -89,7 +90,7 @@ const assert = require('assert/strict');
             assert.equal(component.defaultPart, 'track');
             assert.equal(component.restoredPart, 'fill');
             assert(!component.hasTarget);
-            const perspective = component.copies.find(block => block.opcode === 'stretch_setPerspective');
+            const perspective = component.copies.find(block => block.opcode === 'blockdiastretch_setPerspective');
             await page.locator('.scratchCategoryMenuItem').filter({hasText: locale === 'en' ? 'Stretch' :
                 (locale === 'zh-cn' ? '拉伸' : '伸縮')})
                 .click();

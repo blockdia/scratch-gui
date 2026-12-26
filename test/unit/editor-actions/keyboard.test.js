@@ -49,6 +49,22 @@ test('ordinary inputs, IME, dragging, modal and recording suppress actions', () 
     controller.keydown(key('k', {ctrlKey: true}));
     expect(run).not.toHaveBeenCalled();
 });
+test('keystrokes only query matching commands and recheck their availability after context changes', () => {
+    let enabled = false;
+    const run = add('builtin/a', {enabled: () => enabled});
+    const unrelated = jest.fn(() => true);
+    add('builtin/b', {defaultBindings: ['Alt+d'], enabled: unrelated});
+    registry.defineDialogShortcuts([{id: 'builtin/dialog', defaultBindings: ['Mod+k']}]);
+    const bindings = jest.spyOn(registry, 'bindings');
+    controller.keydown(key('q'));
+    controller.keydown(key('k', {ctrlKey: true}));
+    expect(run).not.toHaveBeenCalled();
+    enabled = true;
+    controller.keydown(key('k', {ctrlKey: true}));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(bindings.mock.calls).toEqual([['builtin/a'], ['builtin/b']]);
+    expect(unrelated).not.toHaveBeenCalled();
+});
 test('stage focus and full screen preserve project input, explicit global actions work in inputs', () => {
     const run = add('builtin/a');
     const save = add('builtin/save', {scopes: ['global'], allowInInput: true, defaultBindings: ['Mod+s']});

@@ -37,5 +37,8 @@ export default defineMessages({
         description: 'Invalid folder name'},
     exists: {id: 'blockdia.folders.exists',
         defaultMessage: 'A folder with this name already exists here.',
-        description: 'Folder name collision'}
+        description: 'Folder name collision'},
+    conflict: {id: 'blockdia.folders.conflict',
+        defaultMessage: 'The folder “{folder}” already exists. Rename one of the folders and try again.',
+        description: 'A folder operation would merge two subtrees at the given path'}
 });

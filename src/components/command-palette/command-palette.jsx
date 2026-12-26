@@ -9,7 +9,7 @@ import actions from '../../lib/editor-actions';
 import {hasModal} from '../../lib/editor-actions/context';
 import {accessibleBinding, displayBinding, eventBinding, resolveBinding} from '../../lib/editor-actions/keys';
 import windowManager from '../../lib/editor-windows/manager';
-import {activateTab} from '../../reducers/editor-tab';
+import {activateTab, BLOCKS_TAB_INDEX, COSTUMES_TAB_INDEX, SOUNDS_TAB_INDEX} from '../../reducers/editor-tab';
 import {navigationFor} from '../../lib/block-navigation';
 import service from '../../lib/command-palette/service';
 import installGestures from '../../lib/command-palette/gestures';
@@ -23,6 +23,9 @@ import actionMessages from '../../lib/editor-actions/messages';
 import {scrollIntoVisibleArea} from '../../lib/block-navigation/visible-area';
 import SymbolIcon from './symbol-icon.jsx';
 import styles from './command-palette.css';
+
+// Imported projects may reuse block IDs across different targets.
+const sameReference = (ref, other) => other && ref.targetId === other.targetId && ref.blockId === other.blockId;
 
 export class CommandPalette extends React.Component {
     constructor (props) {
@@ -186,9 +189,7 @@ export class CommandPalette extends React.Component {
                     this.navigation.cancel();
                     this.setState({symbol: null, reference: null, error: true});
                 } else if (this.state.symbol && this.state.reference &&
-                    !this.referencesFor(this.state.symbol).some(ref =>
-                        ref.targetId === this.state.reference.targetId &&
-                        ref.blockId === this.state.reference.blockId)) {
+                    !this.referencesFor(this.state.symbol).some(ref => sameReference(ref, this.state.reference))) {
                     this.navigation.cancel();
                     this.setState({reference: null, error: false});
                 } else this.forceUpdate();
@@ -330,8 +331,10 @@ export class CommandPalette extends React.Component {
             if (!inside) event.stopImmediatePropagation();
             return;
         }
-        const binding = eventBinding(event, actions.mac);
-        const opener = ['quick-open', 'command-palette', 'find-symbol'].find(id => binding &&
+        // As in the global shortcut controller, unmodified input belongs to the text field.
+        const allowOpener = event.target !== this.input || event.ctrlKey || event.metaKey || event.altKey;
+        const binding = allowOpener && eventBinding(event, actions.mac);
+        const opener = binding && ['quick-open', 'command-palette', 'find-symbol'].find(id =>
             actions.bindings(`builtin/${id}`).some(key =>
                 resolveBinding(key, actions.mac) === resolveBinding(binding, actions.mac)));
         if (opener) {
@@ -380,8 +383,10 @@ export class CommandPalette extends React.Component {
             event.stopImmediatePropagation();
         }
     }
-    activateCode () {
-        this.props.dispatch(activateTab(0));
+    activateEditorTab (tab) {
+        if (this.props.editorState.scratchGui.editorTab.activeTabIndex !== tab) {
+            this.props.dispatch(activateTab(tab));
+        }
     }
     async navigate (symbol, index) {
         const request = ++this.navigationRequest;
@@ -393,8 +398,10 @@ export class CommandPalette extends React.Component {
         index = (index + references.length) % references.length;
         const reference = references[index];
         this.setState({symbol, reference, error: false});
-        const success = await this.navigation.locate(reference, {activate: () => this.activateCode(),
-            getOcclusion: this.getOcclusion});
+        const success = await this.navigation.locate(reference, {
+            activate: () => this.activateEditorTab(BLOCKS_TAB_INDEX),
+            getOcclusion: this.getOcclusion
+        });
         if (this.detached || !this.state.open || request !== this.navigationRequest ||
             this.state.reference !== reference) return;
         if (!success) this.setState({error: true});
@@ -402,8 +409,7 @@ export class CommandPalette extends React.Component {
     }
     cycle (delta) {
         const references = this.referencesFor(this.state.symbol);
-        const current = references.findIndex(ref => this.state.reference &&
-            ref.targetId === this.state.reference.targetId && ref.blockId === this.state.reference.blockId);
+        const current = references.findIndex(ref => sameReference(ref, this.state.reference));
         return this.navigate(this.state.symbol, current + delta);
     }
     async choose (item, blockId, closeAfter = false) {
@@ -426,7 +432,10 @@ export class CommandPalette extends React.Component {
             this.focusEditor();
         } else if (item.kind === 'costume' || item.kind === 'sound') {
             this.setState({symbol: item, reference: null, error: false});
-            const success = await this.navigation.locate({...item, resourceKind: item.kind}, {record: false});
+            // A code preview unmounts the original asset tab and its selection listener.
+            const tab = item.kind === 'costume' ? COSTUMES_TAB_INDEX : SOUNDS_TAB_INDEX;
+            const success = await this.navigation.locate({...item, resourceKind: item.kind},
+                {record: false, activate: () => this.activateEditorTab(tab)});
             if (this.detached || operation !== this.operation || !this.state.open) return;
             if (success && closeAfter) {
                 this.close(false);
@@ -435,9 +444,9 @@ export class CommandPalette extends React.Component {
             else if (this.input) this.input.focus();
         } else {
             const references = this.referencesFor(item);
-            const requested = blockId || (this.state.symbol && this.state.symbol.id === item.id &&
-                this.state.reference && this.state.reference.blockId);
-            const index = Math.max(0, references.findIndex(ref => ref.blockId === requested));
+            const requested = blockId ? {targetId: this.originId, blockId} :
+                this.state.symbol && this.state.symbol.id === item.id && this.state.reference;
+            const index = requested ? Math.max(0, references.findIndex(ref => sameReference(ref, requested))) : 0;
             await this.navigate(item, index);
             if (closeAfter && !this.detached && operation === this.operation && this.state.open) {
                 this.close(false);
@@ -460,8 +469,7 @@ export class CommandPalette extends React.Component {
         const symbols = parseQuery(this.state.query).mode === 'symbols';
         const selected = Math.min(this.state.index, items.length - 1);
         const references = this.state.symbol ? this.referencesFor(this.state.symbol) : [];
-        const refIndex = references.findIndex(ref => this.state.reference &&
-            ref.targetId === this.state.reference.targetId && ref.blockId === this.state.reference.blockId);
+        const refIndex = references.findIndex(ref => sameReference(ref, this.state.reference));
         const target = refIndex >= 0 && this.vm.runtime.targets.find(item => item.id === references[refIndex].targetId);
         return ReactDOM.createPortal(
             <div

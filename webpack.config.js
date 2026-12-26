@@ -1,4 +1,5 @@
 const defaultsDeep = require('lodash.defaultsdeep');
+const fs = require('fs');
 const path = require('path');
 const webpack = require('webpack');
 
@@ -18,7 +19,9 @@ const {APP_NAME} = require('./src/lib/brand');
 const localPackages = process.env.BLOCKDIA_LOCAL_PACKAGES === '1';
 const localRoot = process.env.BLOCKDIA_LOCAL_ROOT || path.resolve(__dirname, '..');
 const localSources = ['scratch-vm', 'scratch-render'].map(name => path.resolve(localRoot, name, 'src'));
+const localBlocks = path.resolve(localRoot, 'scratch-blocks/dist/vertical.js');
 const localAliases = localPackages ? {
+    ...(fs.existsSync(localBlocks) ? {'scratch-blocks$': localBlocks} : {}),
     'scratch-vm$': localSources[0],
     'scratch-vm/src': localSources[0],
     'scratch-render$': localSources[1],

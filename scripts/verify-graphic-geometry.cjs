@@ -1,6 +1,6 @@
 /* eslint-env browser */
 /* global vm */
-// Build with BLOCKDIA_LOCAL_PACKAGES=1; see docs/16-拉伸与裁剪.md for the local workflow.
+// Use the locked dependencies or set BLOCKDIA_LOCAL_PACKAGES=1 to test sibling checkouts.
 const {chromium} = require(process.env.COMPONENTS_PLAYWRIGHT_PATH || 'playwright');
 const assert = require('assert/strict');
 const near = (a, b) => a.forEach((n, i) => assert(Math.abs(n - b[i]) <= 3, `${a} != ${b}`));
@@ -67,6 +67,9 @@ const near = (a, b) => a.forEach((n, i) => assert(Math.abs(n - b[i]) <= 3, `${a}
                 return Array.from(data);
             };
         });
+        // updateSvg changes the dimensions synchronously, but the new texture and rotation center
+        // become available only after the browser loads the image.
+        await page.waitForFunction(() => vm.renderer._allDrawables[vm.editingTarget.drawableID].skin._svgImageLoaded);
         const slices = await page.evaluate(() => {
             window.callGeometry('blockdiastretch_setBorders',
                 {TARGET: '_myself_', LEFT: 10, RIGHT: 20, TOP: 8, BOTTOM: 12});
